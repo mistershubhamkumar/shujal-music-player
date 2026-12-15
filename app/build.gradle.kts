@@ -23,11 +23,13 @@ android {
     val resolvedVersionName = (findProperty("APP_VERSION_NAME")?.toString()
       ?: System.getenv("APP_VERSION_NAME"))?.takeIf { it.isNotBlank() } ?: "1.0"
     val resolvedGithubRepo = (findProperty("GITHUB_REPO")?.toString()
-      ?: System.getenv("GITHUB_REPO"))?.trim().orEmpty()
+      ?: System.getenv("GITHUB_REPO"))?.trim()?.takeIf { it.isNotBlank() }
+      ?: "mistershubhamkumar/shujal-music-player"
+    val normalizedGithubRepo = resolvedGithubRepo
       .removePrefix("https://github.com/")
       .removeSuffix(".git")
       .trim('/')
-    val repoParts = resolvedGithubRepo.split("/").filter { it.isNotBlank() }
+    val repoParts = normalizedGithubRepo.split("/").filter { it.isNotBlank() }
     val resolvedPagesBase = if (repoParts.size == 2) {
       "https://${repoParts[0]}.github.io/${repoParts[1]}"
     } else {
@@ -39,7 +41,7 @@ android {
     versionCode = resolvedVersionCode
     versionName = resolvedVersionName
 
-    buildConfigField("String", "GITHUB_REPO", "\"$resolvedGithubRepo\"")
+    buildConfigField("String", "GITHUB_REPO", "\"$normalizedGithubRepo\"")
     buildConfigField("String", "UPDATE_JSON_URL", "\"$resolvedUpdateJsonUrl\"")
     buildConfigField("String", "DOWNLOAD_PAGE_URL", "\"$resolvedDownloadPageUrl\"")
 
