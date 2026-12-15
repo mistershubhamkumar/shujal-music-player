@@ -17,8 +17,31 @@ android {
     applicationId = "com.shujal.musicplayer"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+
+    val resolvedVersionCode = (findProperty("APP_VERSION_CODE")?.toString()
+      ?: System.getenv("APP_VERSION_CODE"))?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+    val resolvedVersionName = (findProperty("APP_VERSION_NAME")?.toString()
+      ?: System.getenv("APP_VERSION_NAME"))?.takeIf { it.isNotBlank() } ?: "1.0"
+    val resolvedGithubRepo = (findProperty("GITHUB_REPO")?.toString()
+      ?: System.getenv("GITHUB_REPO"))?.trim().orEmpty()
+      .removePrefix("https://github.com/")
+      .removeSuffix(".git")
+      .trim('/')
+    val repoParts = resolvedGithubRepo.split("/").filter { it.isNotBlank() }
+    val resolvedPagesBase = if (repoParts.size == 2) {
+      "https://${repoParts[0]}.github.io/${repoParts[1]}"
+    } else {
+      ""
+    }
+    val resolvedUpdateJsonUrl = if (resolvedPagesBase.isNotEmpty()) "$resolvedPagesBase/update.json" else ""
+    val resolvedDownloadPageUrl = if (resolvedPagesBase.isNotEmpty()) "$resolvedPagesBase/" else ""
+
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
+
+    buildConfigField("String", "GITHUB_REPO", "\"$resolvedGithubRepo\"")
+    buildConfigField("String", "UPDATE_JSON_URL", "\"$resolvedUpdateJsonUrl\"")
+    buildConfigField("String", "DOWNLOAD_PAGE_URL", "\"$resolvedDownloadPageUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["ADMOB_APP_ID"] =
@@ -47,7 +70,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -88,7 +112,8 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // This makes it easy to add them back in the future if needed.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
-  implementation(platform(libs.firebase.bom))
+  // Unused Firebase BOM & AI/AppCheck dependencies commented out to shrink APK size:
+  // implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   // implementation(libs.androidx.camera.camera2)
@@ -116,7 +141,7 @@ dependencies {
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.common)
   implementation(libs.converter.moshi)
-  implementation(libs.firebase.ai)
+  // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:
   // implementation(libs.firebase.firestore)
 
@@ -126,12 +151,12 @@ dependencies {
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)
-  implementation(libs.firebase.appcheck.recaptcha)
-  implementation(libs.firebase.appcheck.debug)
+  // implementation(libs.firebase.appcheck.recaptcha)
+  // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
-  implementation(libs.logging.interceptor)
+  // implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)

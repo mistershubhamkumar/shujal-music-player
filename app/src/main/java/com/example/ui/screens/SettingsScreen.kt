@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,18 +27,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CameraFront
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,9 +72,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.local.ExcludedFolderEntity
 import com.example.data.local.UserPreferences
 import com.example.model.DynamicIslandStyle
+import com.example.model.EqPreset
 import com.example.model.RingLightAction
 import com.example.model.RingLightTheme
 import com.example.model.ThemeAppearanceMode
@@ -128,6 +137,15 @@ fun SettingsScreen(
         normalization: Boolean?,
         fadePlayPause: Boolean?
     ) -> Unit,
+    onUpdateEqualizer: (
+        enabled: Boolean?,
+        preset: EqPreset?,
+        bandsDb: List<Float>?,
+        bassBoostStrength: Int?,
+        virtualizerStrength: Int?
+    ) -> Unit,
+    isCheckingUpdate: Boolean = false,
+    onCheckForUpdates: () -> Unit = {},
     onIncludeFolder: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -141,6 +159,13 @@ fun SettingsScreen(
     var balance by remember(prefs.stereoBalance) { mutableFloatStateOf(prefs.stereoBalance) }
     var speed by remember(prefs.playbackSpeed) { mutableFloatStateOf(prefs.playbackSpeed) }
     var pitch by remember(prefs.playbackPitch) { mutableFloatStateOf(prefs.playbackPitch) }
+    var eqBands by remember(prefs.eqBandsDb) {
+        mutableStateOf(
+            if (prefs.eqBandsDb.size >= 5) prefs.eqBandsDb.take(5) else listOf(0f, 0f, 0f, 0f, 0f)
+        )
+    }
+    var bassBoost by remember(prefs.bassBoostStrength) { mutableIntStateOf(prefs.bassBoostStrength) }
+    var virtualizer by remember(prefs.virtualizerStrength) { mutableIntStateOf(prefs.virtualizerStrength) }
     var ringX by remember(prefs.ringLightXFraction) { mutableFloatStateOf(prefs.ringLightXFraction) }
     var ringY by remember(prefs.ringLightYDp) { mutableFloatStateOf(prefs.ringLightYDp) }
     var ringSize by remember(prefs.ringLightSizeDp) { mutableFloatStateOf(prefs.ringLightSizeDp) }
@@ -266,6 +291,133 @@ fun SettingsScreen(
                     }
                 ) {
                     Text("Reset Balance, Speed & Pitch")
+                }
+            }
+        }
+
+        // 5-Band Hardware Equalizer, Bass Boost & 3D Surround
+        item {
+            val primary = MaterialTheme.colorScheme.primary
+            val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = primary)
+                    Text("5-Band Equalizer & Bass Boost", style = MaterialTheme.typography.titleMedium)
+                }
+                SettingsToggle(
+                    label = "Enable Equalizer & Bass Boost",
+                    checked = prefs.eqEnabled,
+                    onCheckedChange = { onUpdateEqualizer(it, null, null, null, null) }
+                )
+
+                Spacer(Modifier.height(6.dp))
+                Text("Sound Presets", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(EqPreset.entries, key = { it.name }) { preset ->
+                        FilterChip(
+                            selected = prefs.eqPreset == preset,
+                            onClick = {
+                                if (preset == EqPreset.CUSTOM) {
+                                    onUpdateEqualizer(true, preset, eqBands, null, null)
+                                } else {
+                                    eqBands = preset.bandsDb
+                                    onUpdateEqualizer(true, preset, preset.bandsDb, null, null)
+                                }
+                            },
+                            label = { Text(preset.label) },
+                            modifier = Modifier.testTag("eq_preset_${preset.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                bandLabels.forEachIndexed { idx, freqLabel ->
+                    val bandDb = eqBands.getOrElse(idx) { 0f }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(freqLabel, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${if (bandDb >= 0f) "+" else ""}${"%.1f".format(bandDb)} dB",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = primary
+                        )
+                    }
+                    Slider(
+                        value = bandDb,
+                        onValueChange = { newVal ->
+                            val updated = eqBands.toMutableList()
+                            updated[idx] = newVal
+                            eqBands = updated
+                        },
+                        onValueChangeFinished = {
+                            onUpdateEqualizer(true, EqPreset.CUSTOM, eqBands, null, null)
+                        },
+                        valueRange = -12f..12f,
+                        enabled = prefs.eqEnabled
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Bass Boost", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "${(bassBoost / 10)}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = primary
+                    )
+                }
+                Slider(
+                    value = bassBoost.toFloat(),
+                    onValueChange = { bassBoost = it.roundToInt() },
+                    onValueChangeFinished = {
+                        onUpdateEqualizer(true, null, null, bassBoost, null)
+                    },
+                    valueRange = 0f..1000f,
+                    enabled = prefs.eqEnabled,
+                    modifier = Modifier.testTag("eq_bass_boost_slider")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("3D Surround / Virtualizer", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "${(virtualizer / 10)}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = primary
+                    )
+                }
+                Slider(
+                    value = virtualizer.toFloat(),
+                    onValueChange = { virtualizer = it.roundToInt() },
+                    onValueChangeFinished = {
+                        onUpdateEqualizer(true, null, null, null, virtualizer)
+                    },
+                    valueRange = 0f..1000f,
+                    enabled = prefs.eqEnabled,
+                    modifier = Modifier.testTag("eq_virtualizer_slider")
+                )
+
+                TextButton(
+                    onClick = {
+                        eqBands = EqPreset.FLAT.bandsDb
+                        bassBoost = 0
+                        virtualizer = 0
+                        onUpdateEqualizer(prefs.eqEnabled, EqPreset.FLAT, EqPreset.FLAT.bandsDb, 0, 0)
+                    }
+                ) {
+                    Text("Reset Equalizer to Flat")
                 }
             }
         }
@@ -522,6 +674,48 @@ fun SettingsScreen(
                 OutlinedButton(onClick = onPreviewFloatingIsland) {
                     Text("Preview Floating Capsule")
                 }
+
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                val isUnrestricted = remember(context) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                    } else {
+                        true
+                    }
+                }
+                SettingsActionRow(
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    title = "Background Playback Protection",
+                    subtitle = if (isUnrestricted) {
+                        "Unrestricted — Music won't stop in background"
+                    } else {
+                        "Tap to set Battery to Unrestricted so Android never pauses music"
+                    },
+                    testTag = "settings_battery_protection",
+                    onClick = {
+                        val opened = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            }.isSuccess
+                        } else {
+                            false
+                        }
+                        if (!opened) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                )
+                            }.onFailure {
+                                onShowMessage("Open Phone Settings > Apps > Shujal Music > Battery > Unrestricted")
+                            }
+                        }
+                    }
+                )
             }
         }
 
@@ -739,23 +933,35 @@ fun SettingsScreen(
             }
         }
 
-        // Share App & Privacy Policy
+        // App Updates, Share App & Privacy Policy
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text("App & Legal", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
+                SettingsActionRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    title = if (isCheckingUpdate) "Checking for Updates..." else "Check for App Updates",
+                    subtitle = "Current Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    testTag = "settings_check_updates",
+                    onClick = onCheckForUpdates
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 SettingsActionRow(
                     icon = Icons.Rounded.Share,
                     title = "Share App",
                     subtitle = "Share Shujal Music with friends & family",
                     testTag = "settings_share_app",
                     onClick = {
+                        val downloadHint = BuildConfig.DOWNLOAD_PAGE_URL
+                            .takeIf { it.isNotBlank() }
+                            ?.let { "\nDownload Latest APK: $it" }
+                            .orEmpty()
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_SUBJECT, "Shujal Music Player")
                             putExtra(
                                 Intent.EXTRA_TEXT,
-                                "Listen to offline & online full songs with iOS Dynamic Island on Shujal Music Player!"
+                                "Listen to offline & online full songs with iOS Dynamic Island & Genius Lyrics on Shujal Music Player!$downloadHint"
                             )
                         }
                         runCatching {
@@ -805,7 +1011,7 @@ fun SettingsScreen(
                     color = Color.White.copy(alpha = 0.08f)
                 )
                 SettingsActionRow(
-                    icon = Icons.Rounded.Chat,
+                    icon = Icons.AutoMirrored.Rounded.Chat,
                     title = "WhatsApp",
                     subtitle = "+916260273863",
                     testTag = "contact_whatsapp",

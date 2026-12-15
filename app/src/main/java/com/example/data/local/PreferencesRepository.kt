@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.DynamicIslandStyle
+import com.example.model.EqPreset
 import com.example.model.RepeatModeState
 import com.example.model.RingLightAction
 import com.example.model.RingLightTheme
@@ -47,6 +48,11 @@ data class UserPreferences(
     val crossfadeSeconds: Int = 3,
     val volumeNormalization: Boolean = true,
     val fadeOnPlayPause: Boolean = true,
+    val eqEnabled: Boolean = false,
+    val eqPreset: EqPreset = EqPreset.FLAT,
+    val eqBandsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0,
     val gesturesEnabled: Boolean = true,
     val lockScreenControls: Boolean = true,
     val shuffleEnabled: Boolean = false,
@@ -85,6 +91,11 @@ class PreferencesRepository(private val context: Context) {
         val CROSSFADE = intPreferencesKey("crossfade_sec")
         val NORMALIZATION = booleanPreferencesKey("volume_normalization")
         val FADE_ON_PLAY_PAUSE = booleanPreferencesKey("fade_play_pause")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_PRESET = stringPreferencesKey("eq_preset")
+        val EQ_BANDS_CSV = stringPreferencesKey("eq_bands_csv")
+        val BASS_BOOST = intPreferencesKey("bass_boost_strength")
+        val VIRTUALIZER = intPreferencesKey("virtualizer_strength")
         val GESTURES = booleanPreferencesKey("gestures")
         val LOCK_SCREEN_CONTROLS = booleanPreferencesKey("lock_screen_controls")
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
@@ -131,6 +142,17 @@ class PreferencesRepository(private val context: Context) {
             crossfadeSeconds = prefs[Keys.CROSSFADE] ?: 3,
             volumeNormalization = prefs[Keys.NORMALIZATION] ?: true,
             fadeOnPlayPause = prefs[Keys.FADE_ON_PLAY_PAUSE] ?: true,
+            eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
+            eqPreset = runCatching {
+                EqPreset.valueOf(prefs[Keys.EQ_PRESET] ?: EqPreset.FLAT.name)
+            }.getOrDefault(EqPreset.FLAT),
+            eqBandsDb = prefs[Keys.EQ_BANDS_CSV]
+                ?.split(",")
+                ?.mapNotNull { it.toFloatOrNull()?.coerceIn(-12f, 12f) }
+                ?.takeIf { it.size == 5 }
+                ?: listOf(0f, 0f, 0f, 0f, 0f),
+            bassBoostStrength = (prefs[Keys.BASS_BOOST] ?: 0).coerceIn(0, 1000),
+            virtualizerStrength = (prefs[Keys.VIRTUALIZER] ?: 0).coerceIn(0, 1000),
             gesturesEnabled = prefs[Keys.GESTURES] ?: true,
             lockScreenControls = prefs[Keys.LOCK_SCREEN_CONTROLS] ?: true,
             shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
@@ -236,6 +258,24 @@ class PreferencesRepository(private val context: Context) {
             crossfadeSec?.let { prefs[Keys.CROSSFADE] = it }
             normalization?.let { prefs[Keys.NORMALIZATION] = it }
             fadePlayPause?.let { prefs[Keys.FADE_ON_PLAY_PAUSE] = it }
+        }
+    }
+
+    suspend fun updateEqualizerSettings(
+        enabled: Boolean? = null,
+        preset: EqPreset? = null,
+        bandsDb: List<Float>? = null,
+        bassBoostStrength: Int? = null,
+        virtualizerStrength: Int? = null
+    ) {
+        context.musicDataStore.edit { prefs ->
+            enabled?.let { prefs[Keys.EQ_ENABLED] = it }
+            preset?.let { prefs[Keys.EQ_PRESET] = it.name }
+            bandsDb?.takeIf { it.size == 5 }?.let { list ->
+                prefs[Keys.EQ_BANDS_CSV] = list.joinToString(",") { "%.1f".format(it.coerceIn(-12f, 12f)) }
+            }
+            bassBoostStrength?.let { prefs[Keys.BASS_BOOST] = it.coerceIn(0, 1000) }
+            virtualizerStrength?.let { prefs[Keys.VIRTUALIZER] = it.coerceIn(0, 1000) }
         }
     }
 

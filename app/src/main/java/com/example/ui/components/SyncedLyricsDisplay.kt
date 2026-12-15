@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import android.annotation.SuppressLint
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -41,6 +47,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -53,7 +62,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.model.LyricsData
+import com.example.model.LyricsSourceMode
 import com.example.model.Track
 import com.example.ui.AsyncLoadState
 
@@ -62,6 +74,8 @@ fun SyncedLyricsDisplay(
     track: Track,
     positionMs: Long,
     lyricsState: AsyncLoadState<LyricsData>,
+    lyricsSourceMode: LyricsSourceMode = LyricsSourceMode.GENIUS,
+    onSelectLyricsSource: (LyricsSourceMode) -> Unit = {},
     onRetryFetch: () -> Unit,
     onPickLrcFile: () -> Unit,
     onOpenManualEditor: () -> Unit,
@@ -74,6 +88,9 @@ fun SyncedLyricsDisplay(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val listState = rememberLazyListState()
+
+    val successData = (lyricsState as? AsyncLoadState.Success)?.data
+    var preferWebPageView by remember(track.id, lyricsSourceMode) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -89,7 +106,7 @@ fun SyncedLyricsDisplay(
                 )
             )
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("synced_lyrics_display")
     ) {
         // Header with Track Meta + .LRC import + Manual Edit
@@ -106,11 +123,16 @@ fun SyncedLyricsDisplay(
                 Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
                 Column {
                     Text(
-                        text = if ((lyricsState as? AsyncLoadState.Success)?.data?.syncedLines?.isNotEmpty() == true)
-                            "Synced LRC Lyrics" else "Lyrics",
+                        text = when {
+                            successData?.syncedLines?.isNotEmpty() == true -> "Synced LRC Lyrics"
+                            !successData?.sourceName.isNullOrBlank() -> successData!!.sourceName
+                            lyricsSourceMode == LyricsSourceMode.GENIUS -> "Genius.com Lyrics"
+                            else -> "Lyrics"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = track.title,
@@ -124,30 +146,72 @@ fun SyncedLyricsDisplay(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = onPickLrcFile,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     modifier = Modifier.testTag("pick_lrc_button")
                 ) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = "Load LRC file", modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("LRC")
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = "Load LRC file", modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("LRC", style = MaterialTheme.typography.labelMedium)
                 }
                 IconButton(
                     onClick = onOpenManualEditor,
-                    modifier = Modifier.testTag("edit_lyrics_button")
+                    modifier = Modifier.size(36.dp).testTag("edit_lyrics_button")
                 ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Edit lyrics")
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit lyrics", modifier = Modifier.size(18.dp))
                 }
             }
         }
 
+        // Source Selector Bar: Genius.com | Synced LRC | Web View toggle
         Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LyricsSourcePill(
+                label = "Genius.com",
+                selected = lyricsSourceMode == LyricsSourceMode.GENIUS,
+                accentColor = Color(0xFFFACC15),
+                onClick = { onSelectLyricsSource(LyricsSourceMode.GENIUS) },
+                modifier = Modifier.testTag("lyrics_source_genius")
+            )
+            LyricsSourcePill(
+                label = "Synced LRC",
+                selected = lyricsSourceMode == LyricsSourceMode.SYNCED_LRC,
+                accentColor = primary,
+                onClick = { onSelectLyricsSource(LyricsSourceMode.SYNCED_LRC) },
+                modifier = Modifier.testTag("lyrics_source_lrc")
+            )
+            if (!successData?.sourceUrl.isNullOrBlank() && successData?.plainLyrics?.isNotBlank() == true) {
+                Spacer(Modifier.weight(1f))
+                LyricsSourcePill(
+                    label = if (preferWebPageView) "Clean Text" else "Genius Web",
+                    selected = preferWebPageView,
+                    accentColor = secondary,
+                    leadingIcon = Icons.Rounded.Language,
+                    onClick = { preferWebPageView = !preferWebPageView },
+                    modifier = Modifier.testTag("lyrics_toggle_web")
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
 
         when (lyricsState) {
             is AsyncLoadState.Loading -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(34.dp))
-                        Text("Fetching synced LRC lyrics...", style = MaterialTheme.typography.bodyMedium, color = muted)
+                        Text(
+                            text = if (lyricsSourceMode == LyricsSourceMode.GENIUS) {
+                                "Fetching lyrics from Genius.com..."
+                            } else {
+                                "Fetching synced LRC lyrics..."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = muted
+                        )
                     }
                 }
             }
@@ -186,7 +250,16 @@ fun SyncedLyricsDisplay(
 
             is AsyncLoadState.Success -> {
                 val data = lyricsState.data
-                if (data.syncedLines.isNotEmpty()) {
+                val showGeniusWeb = !data.sourceUrl.isNullOrBlank() &&
+                    (preferWebPageView || (data.plainLyrics.isBlank() && data.syncedLines.isEmpty()))
+
+                if (showGeniusWeb && data.sourceUrl != null) {
+                    GeniusWebLyricsView(
+                        url = data.sourceUrl,
+                        showTokenHint = data.sourceName.contains("Add Token", ignoreCase = true),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (data.syncedLines.isNotEmpty()) {
                     val activeIdx = data.syncedLines.indexOfLast { it.timeMs <= positionMs }
                     LaunchedEffect(activeIdx, data.trackKey) {
                         val scrollTarget = if (activeIdx >= 0) (activeIdx - 2).coerceAtLeast(0) else 0
@@ -215,7 +288,7 @@ fun SyncedLyricsDisplay(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 24.dp),
+                        contentPadding = PaddingValues(vertical = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         itemsIndexed(data.syncedLines, key = { i, l -> "${i}_${l.timeMs}" }) { idx, line ->
@@ -303,22 +376,149 @@ fun SyncedLyricsDisplay(
                         }
                     }
                 } else {
+                    val lines = remember(data.plainLyrics) {
+                        data.plainLyrics.ifBlank { "No lyrics stored yet." }.lines()
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 12.dp)
+                        contentPadding = PaddingValues(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        item {
-                            Text(
-                                text = data.plainLyrics.ifBlank { "No lyrics stored yet." },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = onSurface
-                            )
+                        itemsIndexed(lines) { _, rawLine ->
+                            val trimmed = rawLine.trim()
+                            when {
+                                trimmed.isEmpty() -> Spacer(Modifier.height(6.dp))
+                                trimmed.startsWith("[") && trimmed.endsWith("]") && trimmed.length <= 42 -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 6.dp, bottom = 2.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(primary.copy(alpha = 0.16f))
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = trimmed.removePrefix("[").removeSuffix("]"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = primary
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    Text(
+                                        text = trimmed,
+                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
+                                        color = onSurface
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
             AsyncLoadState.Idle -> Unit
+        }
+    }
+}
+
+@Composable
+private fun LyricsSourcePill(
+    label: String,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) accentColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .border(
+                width = 1.dp,
+                color = if (selected) accentColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(999.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun GeniusWebLyricsView(
+    url: String,
+    showTokenHint: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var loading by remember(url) { mutableStateOf(true) }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showTokenHint) {
+            Text(
+                text = "Add GENIUS_ACCESS_TOKEN in AI Studio Secrets for direct text lyrics. Showing live Genius.com page below:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF10131C))
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val host = request?.url?.host.orEmpty().lowercase()
+                                return !(host == "genius.com" || host.endsWith(".genius.com"))
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                loading = false
+                            }
+                        }
+                        loadUrl(url)
+                    }
+                },
+                update = { webView ->
+                    if (webView.url != url) {
+                        loading = true
+                        webView.loadUrl(url)
+                    }
+                }
+            )
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center).size(28.dp)
+                )
+            }
         }
     }
 }

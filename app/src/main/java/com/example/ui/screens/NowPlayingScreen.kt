@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricsData
+import com.example.model.LyricsSourceMode
 import com.example.model.RepeatModeState
 import com.example.model.Track
 import com.example.player.PlaybackSnapshot
@@ -91,6 +92,7 @@ fun NowPlayingScreen(
     snapshot: PlaybackSnapshot,
     isFavorite: Boolean,
     lyricsState: AsyncLoadState<LyricsData>,
+    lyricsSourceMode: LyricsSourceMode,
     gesturesEnabled: Boolean,
     onClose: () -> Unit,
     onPlayPause: () -> Unit,
@@ -105,6 +107,7 @@ fun NowPlayingScreen(
     onPlayQueueIndex: (Int) -> Unit,
     onRemoveQueueIndex: (Int) -> Unit,
     onLoadLyrics: (Track) -> Unit,
+    onSelectLyricsSource: (LyricsSourceMode, Track?) -> Unit,
     onPickLrcFile: (Track) -> Unit,
     onSaveManualLyrics: (Track, String) -> Unit
 ) {
@@ -265,6 +268,8 @@ fun NowPlayingScreen(
                             track = track,
                             positionMs = snapshot.positionMs,
                             lyricsState = lyricsState,
+                            lyricsSourceMode = lyricsSourceMode,
+                            onSelectLyricsSource = { mode -> onSelectLyricsSource(mode, track) },
                             onRetryFetch = { onLoadLyrics(track) },
                             onPickLrcFile = { onPickLrcFile(track) },
                             onOpenManualEditor = { showManualLyricsEditor = true },

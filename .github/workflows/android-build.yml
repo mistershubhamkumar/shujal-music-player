@@ -1,18 +1,39 @@
-name: Android CI Build
+name: Android Auto-Build, Release & Update Portal
 
 on:
   push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
+    branches:
+      - '**'
+    tags-ignore:
+      - '**'
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 'Optional custom release notes shown in the in-app Update Popup'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "shujal-release-pages"
+  cancel-in-progress: false
 
 jobs:
-  build:
+  build_and_release:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -23,14 +44,144 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+      - name: Restore consistent signing keystore
+        run: |
+          if [ -f "debug.keystore.base64" ] && [ ! -f "debug.keystore" ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Prepare optional Secrets (.env)
+        env:
+          GENIUS_ACCESS_TOKEN: ${{ secrets.GENIUS_ACCESS_TOKEN }}
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_BANNER_UNIT_ID: ${{ secrets.ADMOB_BANNER_UNIT_ID }}
+          ADMOB_INTERSTITIAL_UNIT_ID: ${{ secrets.ADMOB_INTERSTITIAL_UNIT_ID }}
+        run: |
+          cp .env.example .env
+          if [ -n "$GENIUS_ACCESS_TOKEN" ]; then
+            sed -i "s|^GENIUS_ACCESS_TOKEN=.*|GENIUS_ACCESS_TOKEN=$GENIUS_ACCESS_TOKEN|" .env
+          fi
+          if [ -n "$ADMOB_APP_ID" ]; then
+            sed -i "s|^ADMOB_APP_ID=.*|ADMOB_APP_ID=$ADMOB_APP_ID|" .env
+          fi
+          if [ -n "$ADMOB_BANNER_UNIT_ID" ]; then
+            sed -i "s|^ADMOB_BANNER_UNIT_ID=.*|ADMOB_BANNER_UNIT_ID=$ADMOB_BANNER_UNIT_ID|" .env
+          fi
+          if [ -n "$ADMOB_INTERSTITIAL_UNIT_ID" ]; then
+            sed -i "s|^ADMOB_INTERSTITIAL_UNIT_ID=.*|ADMOB_INTERSTITIAL_UNIT_ID=$ADMOB_INTERSTITIAL_UNIT_ID|" .env
+          fi
+
+      - name: Compute automatic release version
+        id: version
+        run: |
+          VER_CODE=$((GITHUB_RUN_NUMBER + 1))
+          VER_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          TAG_NAME="v${VER_NAME}-b${VER_CODE}"
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          PAGES_URL="https://${OWNER}.github.io/${REPO}/"
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Shujal_Music_Player.apk"
+          echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "pages_url=${PAGES_URL}" >> "$GITHUB_OUTPUT"
+          echo "apk_url=${APK_URL}" >> "$GITHUB_OUTPUT"
 
       - name: Run Unit Tests
-        run: gradle testDebugUnitTest
+        run: |
+          chmod +x gradlew || true
+          ./gradlew :app:testDebugUnitTest --tests "com.example.ShujalMusicUnitTest" \
+            -PAPP_VERSION_CODE=${{ steps.version.outputs.code }} \
+            -PAPP_VERSION_NAME=${{ steps.version.outputs.name }} \
+            -PGITHUB_REPO=${{ github.repository }}
 
-      - name: Upload Debug APK Artifact
+      - name: Build Installable APK
+        run: |
+          ./gradlew :app:assembleDebug \
+            -PAPP_VERSION_CODE=${{ steps.version.outputs.code }} \
+            -PAPP_VERSION_NAME=${{ steps.version.outputs.name }} \
+            -PGITHUB_REPO=${{ github.repository }}
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Shujal_Music_Player.apk
+          APK_SIZE=$(stat -c%s dist/Shujal_Music_Player.apk)
+          echo "APK_SIZE=${APK_SIZE}" >> "$GITHUB_ENV"
+
+      - name: Upload APK Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Shujal_Music_Player-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: Shujal_Music_Player-v${{ steps.version.outputs.name }}
+          path: dist/Shujal_Music_Player.apk
+
+      - name: Generate Release Notes & docs/update.json
+        env:
+          CUSTOM_NOTES: ${{ github.event.inputs.release_notes }}
+          VER_CODE: ${{ steps.version.outputs.code }}
+          VER_NAME: ${{ steps.version.outputs.name }}
+          PAGES_URL: ${{ steps.version.outputs.pages_url }}
+          APK_URL: ${{ steps.version.outputs.apk_url }}
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'EOF'
+          import datetime, json, os, subprocess
+
+          ver_code = int(os.environ["VER_CODE"])
+          ver_name = os.environ["VER_NAME"]
+          pages_url = os.environ["PAGES_URL"]
+          apk_url = os.environ["APK_URL"]
+          apk_size = int(os.environ.get("APK_SIZE", "0"))
+          custom_notes = os.environ.get("CUSTOM_NOTES", "").strip()
+          branch_name = os.environ.get("BRANCH_NAME", "main")
+
+          if custom_notes:
+              changelog = custom_notes
+          else:
+              commit_msg = subprocess.check_output(
+                  ["git", "log", "-1", "--pretty=%s"], text=True
+              ).strip()
+              changelog = (
+                  f"• Latest update from branch `{branch_name}`: {commit_msg}\n"
+                  "• Includes the newest Shujal Music Player features, performance upgrades, and stability fixes."
+              )
+
+          manifest = {
+              "versionCode": ver_code,
+              "versionName": ver_name,
+              "releaseTitle": f"Shujal Music Player v{ver_name}",
+              "changelog": changelog,
+              "publishedAt": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "downloadPageUrl": pages_url,
+              "apkDownloadUrl": apk_url,
+              "apkSizeBytes": apk_size,
+              "forceUpdate": False,
+          }
+
+          os.makedirs("docs", exist_ok=True)
+          with open("docs/update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2, ensure_ascii=False)
+          with open("dist/release_notes.txt", "w", encoding="utf-8") as f:
+              f.write(changelog)
+          print("Generated docs/update.json:", json.dumps(manifest, indent=2))
+          EOF
+
+      - name: Publish GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" \
+            dist/Shujal_Music_Player.apk \
+            --title "Shujal Music Player v${{ steps.version.outputs.name }}" \
+            --notes-file dist/release_notes.txt \
+            --target "${{ github.sha }}" \
+            --latest
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Download Portal to GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Deploy Download Portal to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

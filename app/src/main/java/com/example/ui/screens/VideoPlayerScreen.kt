@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.util.Rational
 import android.view.ViewGroup
@@ -16,6 +17,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -112,6 +115,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -231,6 +235,39 @@ fun VideoPlayerScreen(
     var useYouTubeEmbed by remember(video.id) { mutableStateOf(false) }
     var ytWebView by remember { mutableStateOf<WebView?>(null) }
     var ytStartSec by remember(video.id) { mutableIntStateOf(0) }
+    var resolvedStreamUri by remember(video.id) { mutableStateOf<String?>(null) }
+    var externalSubtitleUri by remember(video.id) { mutableStateOf<Uri?>(null) }
+
+    val pickSubtitleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            externalSubtitleUri = uri
+            if (!useYouTubeEmbed) {
+                val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val mime = detectSubtitleMimeType(uri.toString())
+                val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(uri)
+                    .setMimeType(mime)
+                    .setLanguage("en")
+                    .setLabel("External Subtitle")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+                val mediaUri = resolvedStreamUri ?: video.uri
+                val updatedItem = MediaItem.Builder()
+                    .setUri(mediaUri)
+                    .setSubtitleConfigurations(listOf(subtitleConfig))
+                    .build()
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+                exoPlayer.setMediaItem(updatedItem, resumePos)
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+                onShowMessage("Loaded external subtitle file")
+            }
+        }
+    }
 
     // Load selected video & resume from saved progress if available
     val savedProgressForCurrent = remember(video.id, progressList) {
@@ -240,6 +277,8 @@ fun VideoPlayerScreen(
     LaunchedEffect(video.id) {
         playbackError = null
         useYouTubeEmbed = false
+        resolvedStreamUri = null
+        externalSubtitleUri = null
         isBuffering = true
         val startMs = savedProgressForCurrent?.let { prog ->
             val dur = prog.durationMs.coerceAtLeast(video.durationMs)
@@ -254,6 +293,7 @@ fun VideoPlayerScreen(
         } else {
             video.uri
         }
+        resolvedStreamUri = targetUri
 
         if (targetUri.isNullOrBlank() && !video.youtubeId.isNullOrBlank()) {
             exoPlayer.stop()
@@ -1076,6 +1116,16 @@ fun VideoPlayerScreen(
                                 onClick = { showSleepDialog = true }
                             )
                         }
+                        if (!useYouTubeEmbed) {
+                            item {
+                                VideoFeaturePill(
+                                    icon = Icons.Rounded.ClosedCaption,
+                                    label = "Audio / Sub",
+                                    active = externalSubtitleUri != null,
+                                    onClick = { showTracksSheet = true }
+                                )
+                            }
+                        }
                         if (queue.size > 1) {
                             item {
                                 VideoFeaturePill(
@@ -1215,9 +1265,26 @@ fun VideoPlayerScreen(
                 }
 
                 Spacer(Modifier.height(6.dp))
-                Text("Subtitles / Captions", style = MaterialTheme.typography.titleSmall, color = primary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Subtitles / Captions", style = MaterialTheme.typography.titleSmall, color = primary)
+                    TextButton(
+                        onClick = {
+                            showTracksSheet = false
+                            pickSubtitleLauncher.launch(arrayOf("*/*"))
+                        }
+                    ) {
+                        Text("+ Load .SRT / .VTT")
+                    }
+                }
                 if (textGroups.isEmpty()) {
-                    Text("No embedded subtitle tracks in this video", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "No embedded subtitle tracks in this video. Tap '+ Load .SRT / .VTT' to load a subtitle file from your device.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 } else {
                     ListItem(
                         headlineContent = { Text("Subtitles Off") },
@@ -1362,3 +1429,14 @@ private fun buildYouTubePlayerHtml(videoId: String, startSec: Int): String = """
     </body>
     </html>
 """.trimIndent()
+
+internal fun detectSubtitleMimeType(uriString: String): String {
+    val clean = uriString.substringBefore('?').lowercase()
+    return when {
+        clean.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+        clean.endsWith(".ssa") || clean.endsWith(".ass") -> MimeTypes.TEXT_SSA
+        clean.endsWith(".ttml") || clean.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+        else -> MimeTypes.APPLICATION_SUBRIP
+    }
+}
+

@@ -4,6 +4,7 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import okhttp3.ResponseBody
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -165,3 +166,12 @@ interface ArchiveOrgApi {
         @Path("identifier") identifier: String
     ): ArchiveFilesResponse
 }
+
+interface GeniusApi {
+    @GET("search")
+    suspend fun searchSongs(
+        @Header("Authorization") authorization: String,
+        @Query("q") query: String
+    ): ResponseBody
+}
+

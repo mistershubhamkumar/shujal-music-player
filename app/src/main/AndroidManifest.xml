@@ -39,8 +39,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.ShujalMusic"
-        android:usesCleartextTraffic="true">
+        android:theme="@style/Theme.ShujalMusic">
 
         <activity
             android:name=".MainActivity"
@@ -66,12 +65,6 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
-
-        <!-- Floating Dynamic Island Overlay Service -->
-        <service
-            android:name=".overlay.DynamicIslandOverlayService"
-            android:exported="false"
-            android:stopWithTask="false" />
 
         <!-- Google AdMob App ID (injected from .env / .env.example via Secrets plugin) -->
         <meta-data

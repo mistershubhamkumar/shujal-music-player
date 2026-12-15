@@ -15,6 +15,7 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.AppDatabase
 import com.example.data.local.ExcludedFolderEntity
 import com.example.data.local.ListeningSessionEntity
@@ -26,6 +27,8 @@ import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.TrackStatsEntity
 import com.example.data.local.UserPreferences
 import com.example.data.local.VideoPlaybackProgressEntity
+import com.example.data.network.AppUpdateChecker
+import com.example.data.network.AppUpdateInfo
 import com.example.data.network.OnlineMusicRepository
 import com.example.data.network.OnlineVideoRepository
 import com.example.data.repository.MusicRepository
@@ -33,9 +36,11 @@ import com.example.data.scanner.LocalMusicScanner
 import com.example.model.AlbumGroup
 import com.example.model.ArtistGroup
 import com.example.model.DynamicIslandStyle
+import com.example.model.EqPreset
 import com.example.model.FolderGroup
 import com.example.model.GenreGroup
 import com.example.model.LyricsData
+import com.example.model.LyricsSourceMode
 import com.example.model.RepeatModeState
 import com.example.model.RingLightAction
 import com.example.model.RingLightTheme
@@ -184,8 +189,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _lyricsState = MutableStateFlow<AsyncLoadState<LyricsData>>(AsyncLoadState.Idle)
     val lyricsState: StateFlow<AsyncLoadState<LyricsData>> = _lyricsState.asStateFlow()
 
+    private val _lyricsSourceMode = MutableStateFlow(LyricsSourceMode.GENIUS)
+    val lyricsSourceMode: StateFlow<LyricsSourceMode> = _lyricsSourceMode.asStateFlow()
+
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    private val updateChecker = AppUpdateChecker()
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
 
     // Video Player & Library State
     private val _mediaStoreVideos = MutableStateFlow<List<VideoItem>>(emptyList())
@@ -281,6 +296,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             scanDeviceLibrary()
         } else if (hasVideoPermission()) {
             scanDeviceVideos()
+        }
+        // Silently check GitHub for a newer APK release shortly after app launch
+        viewModelScope.launch {
+            delay(1800L)
+            checkForAppUpdate(userInitiated = false)
         }
         viewModelScope.launch {
             prefsRepo.preferencesFlow.collect { prefs ->
@@ -671,12 +691,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadLyricsForTrack(track: Track) {
+    fun downloadOnlineTrack(track: Track) {
+        viewModelScope.launch {
+            showMessage("Downloading \"${track.title}\"...")
+            onlineRepo.downloadTrackOffline(getApplication(), track)
+                .onSuccess { msg ->
+                    showMessage(msg)
+                    scanDeviceLibrary()
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Download failed")
+                }
+        }
+    }
+
+    fun loadLyricsForTrack(track: Track, forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _lyricsState.value = AsyncLoadState.Loading
-            musicRepo.getOrFetchLyrics(track)
+            musicRepo.getOrFetchLyrics(
+                track = track,
+                sourceMode = _lyricsSourceMode.value,
+                forceRefresh = forceRefresh
+            )
                 .onSuccess { _lyricsState.value = AsyncLoadState.Success(it) }
                 .onFailure { _lyricsState.value = AsyncLoadState.Error(it.message ?: "Lyrics unavailable") }
+        }
+    }
+
+    fun setLyricsSourceMode(mode: LyricsSourceMode, track: Track?) {
+        _lyricsSourceMode.value = mode
+        if (track != null) {
+            loadLyricsForTrack(track, forceRefresh = false)
         }
     }
 
@@ -706,6 +751,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markOnboardingPermissionsDone() = viewModelScope.launch {
         prefsRepo.setOnboardingPermissionsDone(true)
+    }
+
+    fun checkForAppUpdate(userInitiated: Boolean = true) {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            updateChecker.checkForUpdate()
+                .onSuccess { info ->
+                    if (info != null) {
+                        _availableUpdate.value = info
+                    } else if (userInitiated) {
+                        if (BuildConfig.GITHUB_REPO.isBlank()) {
+                            showMessage("Push to GitHub & install the GitHub Actions APK to enable automatic updates")
+                        } else {
+                            showMessage("Shujal Music v${BuildConfig.VERSION_NAME} is up to date!")
+                        }
+                    }
+                }
+                .onFailure {
+                    if (userInitiated) {
+                        showMessage("Could not check for updates right now")
+                    }
+                }
+            _isCheckingUpdate.value = false
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _availableUpdate.value = null
     }
 
     fun selectTheme(themeId: String) = viewModelScope.launch { prefsRepo.setTheme(themeId) }
@@ -818,6 +892,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 crossfadeSec = crossfadeSec,
                 normalization = normalization,
                 fadePlayPause = fadePlayPause
+            )
+        }
+    }
+
+    fun updateEqualizer(
+        enabled: Boolean? = null,
+        preset: EqPreset? = null,
+        bandsDb: List<Float>? = null,
+        bassBoostStrength: Int? = null,
+        virtualizerStrength: Int? = null
+    ) {
+        viewModelScope.launch {
+            prefsRepo.updateEqualizerSettings(
+                enabled = enabled,
+                preset = preset,
+                bandsDb = bandsDb,
+                bassBoostStrength = bassBoostStrength,
+                virtualizerStrength = virtualizerStrength
             )
         }
     }

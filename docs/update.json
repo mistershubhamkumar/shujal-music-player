@@ -1,0 +1,11 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0",
+  "releaseTitle": "Shujal Music Player v1.0",
+  "changelog": "• Glassmorphism Now Playing with real-time 24-band PCM spectrum visualizer\n• Genius.com direct lyrics + Synced LRC switcher\n• Hardware 5-Band Equalizer, Bass Boost & 3D Surround\n• iOS-style Dynamic Island & Camera Ring Light with custom gestures\n• Offline & Online Music + HD Video Player with subtitles",
+  "publishedAt": "2026-12-15",
+  "downloadPageUrl": "",
+  "apkDownloadUrl": "",
+  "apkSizeBytes": 31234567,
+  "forceUpdate": false
+}

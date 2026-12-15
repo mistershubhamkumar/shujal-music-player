@@ -92,6 +92,7 @@ import com.example.ui.AsyncLoadState
 import com.example.ui.components.FrostedArtworkBackdrop
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.GlassmorphicSurface
+import com.example.model.LyricsSourceMode
 import com.example.ui.components.SyncedLyricsDisplay
 import com.example.ui.components.TrackArtworkImage
 import com.example.ui.components.formatTimeMs
@@ -102,6 +103,7 @@ fun HomePlayerScreen(
     snapshot: PlaybackSnapshot,
     isFavorite: Boolean,
     lyricsState: AsyncLoadState<LyricsData>,
+    lyricsSourceMode: LyricsSourceMode,
     gesturesEnabled: Boolean,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -115,6 +117,7 @@ fun HomePlayerScreen(
     onPlayQueueIndex: (Int) -> Unit,
     onRemoveQueueIndex: (Int) -> Unit,
     onLoadLyrics: (Track) -> Unit,
+    onSelectLyricsSource: (LyricsSourceMode, Track?) -> Unit,
     onPickLrcFile: (Track) -> Unit,
     onSaveManualLyrics: (Track, String) -> Unit,
     onOpenLibrary: () -> Unit,
@@ -324,6 +327,8 @@ fun HomePlayerScreen(
                             track = track,
                             positionMs = snapshot.positionMs,
                             lyricsState = lyricsState,
+                            lyricsSourceMode = lyricsSourceMode,
+                            onSelectLyricsSource = { mode -> onSelectLyricsSource(mode, track) },
                             onRetryFetch = { onLoadLyrics(track) },
                             onPickLrcFile = { onPickLrcFile(track) },
                             onOpenManualEditor = { showManualLyricsEditor = true },

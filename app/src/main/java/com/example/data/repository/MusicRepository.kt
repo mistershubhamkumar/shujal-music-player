@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.net.Uri
+import com.example.BuildConfig
 import com.example.data.local.ExcludedFolderEntity
 import com.example.data.local.ListeningSessionEntity
 import com.example.data.local.LyricsEntity
@@ -19,6 +20,7 @@ import com.example.data.network.OnlineMusicRepository
 import com.example.data.scanner.LocalMusicScanner
 import com.example.data.scanner.LocalVideoScanner
 import com.example.model.LyricsData
+import com.example.model.LyricsSourceMode
 import com.example.model.SmartPlaylist
 import com.example.model.SmartPlaylistKind
 import com.example.model.Track
@@ -338,41 +340,93 @@ class MusicRepository(
 
     suspend fun clearListeningHistory() = dao.clearListeningHistory()
 
-    suspend fun getOrFetchLyrics(track: Track): Result<LyricsData> {
-        val cached = dao.getLyricsByKey(track.id)
-        if (cached != null) {
-            return Result.success(
-                LyricsData(
-                    trackKey = track.id,
-                    plainLyrics = cached.plainLyrics,
-                    syncedLines = OnlineMusicRepository.parseLrcLines(cached.syncedLrc),
-                    isManual = cached.isManual
-                )
-            )
+    suspend fun getOrFetchLyrics(
+        track: Track,
+        sourceMode: LyricsSourceMode = LyricsSourceMode.GENIUS,
+        forceRefresh: Boolean = false
+    ): Result<LyricsData> {
+        val cacheKey = when (sourceMode) {
+            LyricsSourceMode.GENIUS -> "${track.id}::genius"
+            LyricsSourceMode.SYNCED_LRC -> track.id
         }
-        val fetched = onlineRepo.fetchSyncedLyrics(
-            trackKey = track.id,
-            title = track.title,
-            artist = track.artist,
-            album = track.album
-        )
-        fetched.onSuccess { data ->
-            val rawLrc = if (data.syncedLines.isNotEmpty()) {
-                data.syncedLines.joinToString("\n") { line ->
-                    val m = (line.timeMs / 60000).toString().padStart(2, '0')
-                    val s = ((line.timeMs % 60000) / 1000).toString().padStart(2, '0')
-                    val ms = ((line.timeMs % 1000) / 10).toString().padStart(2, '0')
-                    "[$m:$s.$ms]${line.text}"
-                }
-            } else ""
-            dao.upsertLyrics(
-                LyricsEntity(
-                    trackKey = track.id,
-                    plainLyrics = data.plainLyrics,
-                    syncedLrc = rawLrc,
-                    isManual = false
+
+        if (!forceRefresh) {
+            // Manual user-saved lyrics always take priority
+            val manual = dao.getLyricsByKey(track.id)?.takeIf { it.isManual }
+            if (manual != null) {
+                return Result.success(
+                    LyricsData(
+                        trackKey = track.id,
+                        plainLyrics = manual.plainLyrics,
+                        syncedLines = OnlineMusicRepository.parseLrcLines(manual.syncedLrc),
+                        isManual = true,
+                        sourceName = "Saved Offline"
+                    )
                 )
-            )
+            }
+            val cached = dao.getLyricsByKey(cacheKey)
+            if (cached != null && (cached.plainLyrics.isNotBlank() || cached.syncedLrc.isNotBlank())) {
+                return Result.success(
+                    LyricsData(
+                        trackKey = track.id,
+                        plainLyrics = cached.plainLyrics,
+                        syncedLines = OnlineMusicRepository.parseLrcLines(cached.syncedLrc),
+                        isManual = cached.isManual,
+                        sourceName = if (sourceMode == LyricsSourceMode.GENIUS) "Genius.com" else "Synced LRC"
+                    )
+                )
+            }
+        }
+
+        val fetched = when (sourceMode) {
+            LyricsSourceMode.GENIUS -> {
+                val geniusResult = onlineRepo.fetchGeniusLyrics(
+                    trackKey = track.id,
+                    title = track.title,
+                    artist = track.artist,
+                    accessToken = BuildConfig.GENIUS_ACCESS_TOKEN
+                )
+                if (geniusResult.isSuccess) {
+                    geniusResult
+                } else {
+                    // Graceful fallback to LRCLIB if Genius search fails
+                    onlineRepo.fetchSyncedLyrics(
+                        trackKey = track.id,
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album
+                    )
+                }
+            }
+            LyricsSourceMode.SYNCED_LRC -> {
+                onlineRepo.fetchSyncedLyrics(
+                    trackKey = track.id,
+                    title = track.title,
+                    artist = track.artist,
+                    album = track.album
+                )
+            }
+        }
+
+        fetched.onSuccess { data ->
+            if (data.plainLyrics.isNotBlank() || data.syncedLines.isNotEmpty()) {
+                val rawLrc = if (data.syncedLines.isNotEmpty()) {
+                    data.syncedLines.joinToString("\n") { line ->
+                        val m = (line.timeMs / 60000).toString().padStart(2, '0')
+                        val s = ((line.timeMs % 60000) / 1000).toString().padStart(2, '0')
+                        val ms = ((line.timeMs % 1000) / 10).toString().padStart(2, '0')
+                        "[$m:$s.$ms]${line.text}"
+                    }
+                } else ""
+                dao.upsertLyrics(
+                    LyricsEntity(
+                        trackKey = cacheKey,
+                        plainLyrics = data.plainLyrics,
+                        syncedLrc = rawLrc,
+                        isManual = false
+                    )
+                )
+            }
         }
         return fetched
     }

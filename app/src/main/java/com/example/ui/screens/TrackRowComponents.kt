@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -182,7 +183,8 @@ fun TrackOptionsSheet(
     onAddToPlaylist: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onEditTags: () -> Unit,
-    onSetRingtone: () -> Unit
+    onSetRingtone: () -> Unit,
+    onDownloadTrack: (() -> Unit)? = null
 ) {
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
@@ -234,6 +236,15 @@ fun TrackOptionsSheet(
                     headlineContent = { Text("Set as Ringtone") },
                     leadingContent = { Icon(Icons.Rounded.NotificationsActive, null) },
                     modifier = Modifier.clickable { onSetRingtone(); onDismiss() }
+                )
+            } else if (onDownloadTrack != null) {
+                ListItem(
+                    headlineContent = { Text("Download for Offline Play") },
+                    supportingContent = { Text("Saves full song to your device Music library") },
+                    leadingContent = { Icon(Icons.Rounded.Download, null) },
+                    modifier = Modifier
+                        .clickable { onDownloadTrack(); onDismiss() }
+                        .testTag("track_option_download")
                 )
             }
         }

@@ -44,7 +44,7 @@ import com.example.data.repository.MusicRepository
 import com.example.data.scanner.LocalMusicScanner
 import com.example.model.RepeatModeState
 import com.example.model.Track
-import com.example.overlay.DynamicIslandOverlayService
+import com.example.overlay.FloatingOverlayManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,7 +53,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlin.math.sin
 
 @OptIn(UnstableApi::class)
 class MusicPlaybackService : MediaSessionService() {
@@ -78,10 +77,17 @@ class MusicPlaybackService : MediaSessionService() {
     private var streamRetryCount: Int = 0
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private lateinit var floatingOverlayManager: FloatingOverlayManager
 
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
+        floatingOverlayManager = FloatingOverlayManager(
+            context = this,
+            onPlayPause = { togglePlayPause() },
+            onNext = { skipNext() },
+            onPrevious = { skipPrevious() }
+        )
         prefsRepo = PreferencesRepository(this)
         val dao = AppDatabase.getInstance(this).musicDao()
         musicRepo = MusicRepository(this, dao, LocalMusicScanner(this), OnlineMusicRepository())
@@ -322,6 +328,12 @@ class MusicPlaybackService : MediaSessionService() {
             prefsRepo.preferencesFlow.collect { prefs ->
                 audioProcessor.stereoBalance = prefs.stereoBalance
                 audioProcessor.normalizationEnabled = prefs.volumeNormalization
+                effectsController.updateSettings(
+                    enabled = prefs.eqEnabled,
+                    bandsDb = prefs.eqBandsDb,
+                    bassBoostStrength = prefs.bassBoostStrength,
+                    virtualizerStrength = prefs.virtualizerStrength
+                )
                 fadeEnabled = prefs.fadeOnPlayPause
                 crossfadeSec = prefs.crossfadeSeconds
                 player.pauseAtEndOfMediaItems = !prefs.gaplessEnabled
@@ -371,6 +383,11 @@ class MusicPlaybackService : MediaSessionService() {
                         old.currentTrack?.id == new.currentTrack?.id &&
                         old.overlayEnabled == new.overlayEnabled &&
                         old.ringLightEnabled == new.ringLightEnabled &&
+                        old.ringLightXFraction == new.ringLightXFraction &&
+                        old.ringLightYDp == new.ringLightYDp &&
+                        old.ringLightSizeDp == new.ringLightSizeDp &&
+                        old.islandAlwaysExtended == new.islandAlwaysExtended &&
+                        old.islandStyle == new.islandStyle &&
                         old.overlayDismissedForTrackId == new.overlayDismissedForTrackId &&
                         old.isPlaying == new.isPlaying
                 }
@@ -443,28 +460,17 @@ class MusicPlaybackService : MediaSessionService() {
         runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
     }
 
-    private fun syncOverlayService() {
-        val snap = PlaybackStateHolder.state.value
-        val canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
-        val showIsland = !snap.isAppInForeground &&
-            snap.overlayEnabled &&
-            snap.currentTrack != null &&
-            snap.overlayDismissedForTrackId != snap.currentTrack.id &&
-            canDraw
-        val showRingLight = !snap.isAppInForeground && snap.ringLightEnabled && canDraw
-
-        val intent = Intent(this, DynamicIslandOverlayService::class.java)
-        if (showIsland || showRingLight) {
-            runCatching { startService(intent) }
-        } else {
-            runCatching { stopService(intent) }
-        }
+    private fun syncOverlayService(forcePreview: Boolean = false) {
+        if (!::floatingOverlayManager.isInitialized) return
+        floatingOverlayManager.reconcile(
+            snap = PlaybackStateHolder.state.value,
+            forcePreviewIsland = forcePreview
+        )
     }
 
     private fun startPositionTicker() {
         positionJob?.cancel()
         positionJob = serviceScope.launch {
-            var tick = 0
             while (true) {
                 if (::player.isInitialized) {
                     val pos = player.currentPosition.coerceAtLeast(0L)
@@ -481,25 +487,22 @@ class MusicPlaybackService : MediaSessionService() {
                         }
                     }
 
-                    val fallbackBars = if (player.isPlaying) {
-                        List(24) { barIdx ->
-                            val wave = 0.48f + 0.42f * sin((tick * 0.45f) + barIdx * 0.55f)
-                            wave.coerceIn(0.14f, 0.96f)
-                        }
+                    val liveBars = if (player.isPlaying) {
+                        audioProcessor.readLiveSpectrumOrNull()
+                            ?: List(BalanceAndNormalizationAudioProcessor.BAND_COUNT) { 0.16f }
                     } else {
-                        List(24) { 0.14f }
+                        List(BalanceAndNormalizationAudioProcessor.BAND_COUNT) { 0.10f }
                     }
                     PlaybackStateHolder.update { current ->
                         current.copy(
                             positionMs = pos,
                             durationMs = if (dur > 0L) dur else (current.currentTrack?.durationMs ?: 0L),
                             sleepTimerRemainingMs = if (sleepAfterCurrentTrack && dur > pos) (dur - pos) else current.sleepTimerRemainingMs,
-                            visualizerLevels = fallbackBars
+                            visualizerLevels = liveBars
                         )
                     }
                 }
-                tick++
-                delay(250L)
+                delay(if (::player.isInitialized && player.isPlaying) 110L else 280L)
             }
         }
     }
@@ -547,10 +550,7 @@ class MusicPlaybackService : MediaSessionService() {
                 applyRepeatMode(mode)
             }
             ACTION_SHOW_OVERLAY_PREVIEW -> {
-                val canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
-                if (canDraw) {
-                    runCatching { startService(Intent(this, DynamicIslandOverlayService::class.java)) }
-                }
+                syncOverlayService(forcePreview = true)
             }
         }
         super.onStartCommand(intent, flags, startId)
@@ -783,7 +783,9 @@ class MusicPlaybackService : MediaSessionService() {
             release()
             mediaSession = null
         }
-        runCatching { stopService(Intent(this, DynamicIslandOverlayService::class.java)) }
+        if (::floatingOverlayManager.isInitialized) {
+            floatingOverlayManager.destroy()
+        }
         serviceScope.cancel()
         super.onDestroy()
     }

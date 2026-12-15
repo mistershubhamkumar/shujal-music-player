@@ -80,11 +80,13 @@ import com.example.data.local.PlaylistEntity
 import com.example.model.RingLightAction
 import com.example.model.Track
 import com.example.model.VideoItem
+import com.example.overlay.FloatingOverlayManager
 import com.example.ui.components.DynamicIslandCapsule
 import com.example.ui.components.InAppCameraRingLightLayer
 import com.example.ui.components.LiquidAuroraBackground
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.RingLightHardwareHelper
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.EditTrackTagsDialog
 import com.example.ui.screens.ExploreOnlineScreen
 import com.example.ui.screens.HomePlayerScreen
@@ -147,7 +149,10 @@ fun ShujalMusicRoot(
     val onlineSearchState by viewModel.onlineSearchState.collectAsStateWithLifecycle()
     val trendingState by viewModel.trendingState.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+    val lyricsSourceMode by viewModel.lyricsSourceMode.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
 
     val isScanningVideos by viewModel.isScanningVideos.collectAsStateWithLifecycle()
     val offlineVideos by viewModel.offlineVideos.collectAsStateWithLifecycle()
@@ -555,10 +560,19 @@ fun ShujalMusicRoot(
                                 exit = slideOutVertically { -it } + fadeOut()
                             ) {
                                 if (activeTrack != null) {
+                                    val extraTop = if (prefs.ringLightEnabled) {
+                                        (FloatingOverlayManager.computeSafeIslandTopDp(
+                                            ringLightEnabled = true,
+                                            ringLightYDp = prefs.ringLightYDp,
+                                            ringLightSizeDp = prefs.ringLightSizeDp
+                                        ) - 14f).coerceAtLeast(0f).dp
+                                    } else {
+                                        0.dp
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                            .padding(start = 16.dp, end = 16.dp, top = 6.dp + extraTop, bottom = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         DynamicIslandCapsule(
@@ -595,6 +609,7 @@ fun ShujalMusicRoot(
                                             snapshot = playback,
                                             isFavorite = activeId != null && activeId in favTrackIds,
                                             lyricsState = lyricsState,
+                                            lyricsSourceMode = lyricsSourceMode,
                                             gesturesEnabled = prefs.gesturesEnabled,
                                             onPlayPause = viewModel::togglePlayPause,
                                             onNext = viewModel::skipNext,
@@ -607,7 +622,8 @@ fun ShujalMusicRoot(
                                             onSetSleepTimer = viewModel::setSleepTimer,
                                             onPlayQueueIndex = viewModel::playFromQueue,
                                             onRemoveQueueIndex = viewModel::removeFromQueue,
-                                            onLoadLyrics = viewModel::loadLyricsForTrack,
+                                            onLoadLyrics = { tr -> viewModel.loadLyricsForTrack(tr) },
+                                            onSelectLyricsSource = viewModel::setLyricsSourceMode,
                                             onPickLrcFile = { tr ->
                                                 pendingLrcTrack = tr
                                                 importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
@@ -764,6 +780,9 @@ fun ShujalMusicRoot(
                                                     fadePlayPause = fade
                                                 )
                                             },
+                                            onUpdateEqualizer = viewModel::updateEqualizer,
+                                            isCheckingUpdate = isCheckingUpdate,
+                                            onCheckForUpdates = { viewModel.checkForAppUpdate(userInitiated = true) },
                                             onIncludeFolder = viewModel::includeFolder,
                                             onShowMessage = viewModel::showMessage
                                         )
@@ -803,6 +822,7 @@ fun ShujalMusicRoot(
                     snapshot = playback,
                     isFavorite = activeId != null && activeId in favTrackIds,
                     lyricsState = lyricsState,
+                    lyricsSourceMode = lyricsSourceMode,
                     gesturesEnabled = prefs.gesturesEnabled,
                     onClose = { showNowPlaying = false },
                     onPlayPause = viewModel::togglePlayPause,
@@ -818,7 +838,8 @@ fun ShujalMusicRoot(
                     },
                     onPlayQueueIndex = viewModel::playFromQueue,
                     onRemoveQueueIndex = viewModel::removeFromQueue,
-                    onLoadLyrics = viewModel::loadLyricsForTrack,
+                    onLoadLyrics = { tr -> viewModel.loadLyricsForTrack(tr) },
+                    onSelectLyricsSource = viewModel::setLyricsSourceMode,
                     onPickLrcFile = { tr ->
                         pendingLrcTrack = tr
                         importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
@@ -936,6 +957,9 @@ fun ShujalMusicRoot(
                     onAddToPlaylist = { pid -> viewModel.addTrackToPlaylist(pid, selected) },
                     onCreatePlaylist = { name -> viewModel.createPlaylist(name, selected) },
                     onEditTags = { editingTagsTrack = selected },
+                    onDownloadTrack = if (!selected.isLocal) {
+                        { viewModel.downloadOnlineTrack(selected) }
+                    } else null,
                     onSetRingtone = {
                         if (!viewModel.canWriteSystemSettings() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                             val intent = Intent(
@@ -958,6 +982,24 @@ fun ShujalMusicRoot(
                     onSave = { title, artist, album, genre ->
                         viewModel.updateTrackTags(track, title, artist, album, genre)
                     }
+                )
+            }
+
+            availableUpdate?.let { update ->
+                UpdateAvailableDialog(
+                    update = update,
+                    onUpdateNow = {
+                        val targetUrl = update.downloadPageUrl.ifBlank { update.apkDownloadUrl }
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                        }.onFailure {
+                            viewModel.showMessage("Could not open browser for update")
+                        }
+                        if (!update.forceUpdate) {
+                            viewModel.dismissUpdateDialog()
+                        }
+                    },
+                    onDismiss = viewModel::dismissUpdateDialog
                 )
             }
         }

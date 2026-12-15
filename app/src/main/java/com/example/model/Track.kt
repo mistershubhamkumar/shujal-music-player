@@ -73,6 +73,11 @@ data class RadioStation(
     val bitrate: Int = 128
 )
 
+enum class LyricsSourceMode(val label: String) {
+    GENIUS("Genius.com"),
+    SYNCED_LRC("Synced LRC")
+}
+
 data class LyricLine(
     val timeMs: Long,
     val text: String
@@ -82,7 +87,9 @@ data class LyricsData(
     val trackKey: String,
     val plainLyrics: String,
     val syncedLines: List<LyricLine>,
-    val isManual: Boolean = false
+    val isManual: Boolean = false,
+    val sourceName: String = "Lyrics",
+    val sourceUrl: String? = null
 )
 
 enum class SmartPlaylistKind(val title: String, val subtitle: String) {
@@ -142,4 +149,17 @@ enum class RingLightAction(val label: String) {
     FLASHLIGHT_TORCH("Torch On / Off"),
     OPEN_PLAYER("Open Music Player"),
     NONE("No Action")
+}
+
+enum class EqPreset(val label: String, val bandsDb: List<Float>) {
+    FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f)),
+    BASS_BOOST("Bass Boost", listOf(6.5f, 4.5f, 0.5f, 1.0f, 2.0f)),
+    BOLLYWOOD("Bollywood", listOf(4.0f, 2.5f, 3.5f, 2.0f, 4.5f)),
+    POP("Pop", listOf(-1.0f, 2.5f, 4.0f, 2.0f, -1.5f)),
+    ROCK("Rock", listOf(4.5f, 2.0f, -1.5f, 2.5f, 5.0f)),
+    DANCE("Dance / Club", listOf(5.5f, 3.0f, 0.0f, 3.5f, 4.5f)),
+    CLASSICAL("Classical", listOf(3.0f, 2.0f, -1.0f, 2.5f, 4.0f)),
+    JAZZ("Jazz & Acoustic", listOf(2.5f, 1.5f, -1.0f, 3.0f, 3.5f)),
+    HIP_HOP("Hip-Hop / Desi", listOf(6.0f, 4.0f, -0.5f, 1.5f, 3.5f)),
+    CUSTOM("Custom", listOf(0f, 0f, 0f, 0f, 0f))
 }

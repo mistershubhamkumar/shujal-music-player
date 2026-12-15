@@ -1,5 +1,6 @@
 package com.example.overlay
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.media.AudioManager
@@ -16,18 +17,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
 import com.example.MainActivity
 import com.example.model.RingLightAction
-import com.example.player.MusicPlaybackService
 import com.example.player.PlaybackSnapshot
 import com.example.player.PlaybackStateHolder
 import com.example.ui.components.CameraRingLightGraphic
@@ -35,54 +35,58 @@ import com.example.ui.components.DynamicIslandCapsule
 import com.example.ui.components.RingLightHardwareHelper
 import com.example.ui.components.RingLightSongPopup
 import com.example.ui.theme.ShujalMusicTheme
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner {
+/**
+ * Self-contained Compose WindowManager overlay controller hosted directly inside
+ * the foreground MusicPlaybackService. Running overlays inside the active MediaSessionService
+ * avoids Android 12+ BackgroundServiceStartNotAllowedException completely and prevents
+ * overlap between the Dynamic Island capsule and Camera Ring Light.
+ */
+class FloatingOverlayManager(
+    private val context: Context,
+    private val onPlayPause: () -> Unit,
+    private val onNext: () -> Unit,
+    private val onPrevious: () -> Unit
+) : LifecycleOwner, SavedStateRegistryOwner {
 
+    private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
+
+    override val lifecycle: Lifecycle
+        get() = lifecycleRegistry
+
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
 
-    private var windowManager: WindowManager? = null
+    private val windowManager: WindowManager? =
+        context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
 
     private var islandView: ComposeView? = null
     private var islandParams: WindowManager.LayoutParams? = null
+    private var islandManuallyDragged = false
 
     private var ringView: ComposeView? = null
     private var ringParams: WindowManager.LayoutParams? = null
 
     private var ringPopupView: ComposeView? = null
     private var ringPopupParams: WindowManager.LayoutParams? = null
-
     private var showRingSongPopup by mutableStateOf(false)
 
-    override fun onCreate() {
-        super.onCreate()
-        savedStateRegistryController.performRestore(null)
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+    private var initialized = false
+    private var destroyed = false
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            stopSelf()
-            return
+    private fun ensureLifecycleStarted() {
+        if (destroyed) return
+        if (!initialized) {
+            savedStateRegistryController.performAttach()
+            savedStateRegistryController.performRestore(null)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            initialized = true
         }
-
-        lifecycleScope.launch {
-            PlaybackStateHolder.state
-                .distinctUntilChanged { old, new ->
-                    old.isAppInForeground == new.isAppInForeground &&
-                        old.overlayEnabled == new.overlayEnabled &&
-                        old.currentTrack?.id == new.currentTrack?.id &&
-                        old.overlayDismissedForTrackId == new.overlayDismissedForTrackId &&
-                        old.ringLightEnabled == new.ringLightEnabled &&
-                        old.ringLightXFraction == new.ringLightXFraction &&
-                        old.ringLightYDp == new.ringLightYDp &&
-                        old.ringLightSizeDp == new.ringLightSizeDp
-                }
-                .collect { snap ->
-                    reconcileWindows(snap)
-                }
+        if (lifecycleRegistry.currentState != Lifecycle.State.RESUMED) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
     }
 
@@ -93,16 +97,26 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
         WindowManager.LayoutParams.TYPE_PHONE
     }
 
-    private fun reconcileWindows(snap: PlaybackSnapshot) {
-        val shouldShowIsland = !snap.isAppInForeground &&
-            snap.overlayEnabled &&
+    fun reconcile(snap: PlaybackSnapshot, forcePreviewIsland: Boolean = false) {
+        if (destroyed) return
+        val canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+        if (!canDraw) {
+            removeAllWindows()
+            return
+        }
+
+        val shouldShowIsland = (forcePreviewIsland || (!snap.isAppInForeground && snap.overlayEnabled)) &&
             snap.currentTrack != null &&
-            snap.overlayDismissedForTrackId != snap.currentTrack.id
+            (forcePreviewIsland || snap.overlayDismissedForTrackId != snap.currentTrack.id)
 
         val shouldShowRing = !snap.isAppInForeground && snap.ringLightEnabled
 
+        if (shouldShowIsland || shouldShowRing) {
+            ensureLifecycleStarted()
+        }
+
         if (shouldShowIsland) {
-            ensureIslandWindow()
+            ensureOrUpdateIslandWindow(snap)
         } else {
             removeIslandWindow()
         }
@@ -114,15 +128,28 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
             removeRingPopupWindow()
             removeRingWindow()
         }
-
-        if (!shouldShowIsland && !shouldShowRing) {
-            stopSelf()
-        }
     }
 
-    private fun ensureIslandWindow() {
-        if (islandView != null) return
-        val statusBarMarginPx = (14 * resources.displayMetrics.density).toInt()
+    private fun ensureOrUpdateIslandWindow(snap: PlaybackSnapshot) {
+        val density = context.resources.displayMetrics.density
+        val safeTopDp = computeSafeIslandTopDp(
+            ringLightEnabled = snap.ringLightEnabled && !snap.isAppInForeground,
+            ringLightYDp = snap.ringLightYDp,
+            ringLightSizeDp = snap.ringLightSizeDp
+        )
+        val targetY = (safeTopDp * density).roundToInt()
+
+        val existing = islandView
+        val existingParams = islandParams
+        if (existing != null && existingParams != null) {
+            if (!islandManuallyDragged && existingParams.y != targetY) {
+                existingParams.y = targetY
+                runCatching { windowManager?.updateViewLayout(existing, existingParams) }
+            }
+            return
+        }
+
+        islandManuallyDragged = false
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -134,13 +161,13 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = 0
-            y = statusBarMarginPx
+            y = targetY
         }
         islandParams = params
 
-        val view = ComposeView(this).apply {
-            setViewTreeLifecycleOwner(this@DynamicIslandOverlayService)
-            setViewTreeSavedStateRegistryOwner(this@DynamicIslandOverlayService)
+        val view = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(this@FloatingOverlayManager)
+            setViewTreeSavedStateRegistryOwner(this@FloatingOverlayManager)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 ShujalMusicTheme(darkTheme = true) {
@@ -156,15 +183,16 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
                             style = snapshot.islandStyle,
                             alwaysExtended = snapshot.islandAlwaysExtended,
                             isFloatingOverlay = true,
-                            onPlayPause = { sendPlaybackAction(MusicPlaybackService.ACTION_TOGGLE_PLAY_PAUSE) },
-                            onNext = { sendPlaybackAction(MusicPlaybackService.ACTION_SKIP_NEXT) },
-                            onPrevious = { sendPlaybackAction(MusicPlaybackService.ACTION_SKIP_PREVIOUS) },
+                            onPlayPause = onPlayPause,
+                            onNext = onNext,
+                            onPrevious = onPrevious,
                             onOpenPlayer = { openMainPlayer() },
                             onDismiss = {
                                 PlaybackStateHolder.dismissOverlayForCurrentTrack()
                                 removeIslandWindow()
                             },
                             onDragDelta = { dx, dy ->
+                                islandManuallyDragged = true
                                 islandParams?.let { lp ->
                                     lp.x += dx.toInt()
                                     lp.y = (lp.y + dy.toInt()).coerceAtLeast(0)
@@ -181,8 +209,8 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
     }
 
     private fun ensureOrUpdateRingWindow(snap: PlaybackSnapshot) {
-        val density = resources.displayMetrics.density
-        val screenWidthPx = resources.displayMetrics.widthPixels
+        val density = context.resources.displayMetrics.density
+        val screenWidthPx = context.resources.displayMetrics.widthPixels
         val touchSizeDp = (snap.ringLightSizeDp + 20f).coerceAtLeast(52f)
         val halfBoxPx = (touchSizeDp * density / 2f)
         val targetX = ((snap.ringLightXFraction * screenWidthPx) - halfBoxPx)
@@ -214,9 +242,9 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
         }
         ringParams = params
 
-        val view = ComposeView(this).apply {
-            setViewTreeLifecycleOwner(this@DynamicIslandOverlayService)
-            setViewTreeSavedStateRegistryOwner(this@DynamicIslandOverlayService)
+        val view = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(this@FloatingOverlayManager)
+            setViewTreeSavedStateRegistryOwner(this@FloatingOverlayManager)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 ShujalMusicTheme(darkTheme = true) {
@@ -248,7 +276,7 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
             return
         }
         showRingSongPopup = true
-        val density = resources.displayMetrics.density
+        val density = context.resources.displayMetrics.density
         val topMarginPx = ((snap.ringLightYDp + snap.ringLightSizeDp + 18f).coerceAtLeast(64f) * density).toInt()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -264,9 +292,9 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
         }
         ringPopupParams = params
 
-        val view = ComposeView(this).apply {
-            setViewTreeLifecycleOwner(this@DynamicIslandOverlayService)
-            setViewTreeSavedStateRegistryOwner(this@DynamicIslandOverlayService)
+        val view = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(this@FloatingOverlayManager)
+            setViewTreeSavedStateRegistryOwner(this@FloatingOverlayManager)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 ShujalMusicTheme(darkTheme = true) {
@@ -275,9 +303,9 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
                         RingLightSongPopup(
                             track = snapshot.currentTrack,
                             isPlaying = snapshot.isPlaying,
-                            onPlayPause = { sendPlaybackAction(MusicPlaybackService.ACTION_TOGGLE_PLAY_PAUSE) },
-                            onPrevious = { sendPlaybackAction(MusicPlaybackService.ACTION_SKIP_PREVIOUS) },
-                            onNext = { sendPlaybackAction(MusicPlaybackService.ACTION_SKIP_NEXT) },
+                            onPlayPause = onPlayPause,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
                             onOpenPlayer = {
                                 showRingSongPopup = false
                                 removeRingPopupWindow()
@@ -299,37 +327,31 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
     private fun executeRingAction(action: RingLightAction, snap: PlaybackSnapshot) {
         when (action) {
             RingLightAction.SONG_POPUP -> toggleSongPopupWindow(snap)
-            RingLightAction.PLAY_PAUSE -> sendPlaybackAction(MusicPlaybackService.ACTION_TOGGLE_PLAY_PAUSE)
-            RingLightAction.NEXT_SONG -> sendPlaybackAction(MusicPlaybackService.ACTION_SKIP_NEXT)
-            RingLightAction.PREVIOUS_SONG -> sendPlaybackAction(MusicPlaybackService.ACTION_SKIP_PREVIOUS)
-            RingLightAction.VOLUME_UP -> RingLightHardwareHelper.adjustMusicVolume(this, AudioManager.ADJUST_RAISE)
-            RingLightAction.VOLUME_DOWN -> RingLightHardwareHelper.adjustMusicVolume(this, AudioManager.ADJUST_LOWER)
-            RingLightAction.MUTE_TOGGLE -> RingLightHardwareHelper.toggleMute(this)
-            RingLightAction.FLASHLIGHT_TORCH -> RingLightHardwareHelper.toggleCameraTorch(this)
+            RingLightAction.PLAY_PAUSE -> onPlayPause()
+            RingLightAction.NEXT_SONG -> onNext()
+            RingLightAction.PREVIOUS_SONG -> onPrevious()
+            RingLightAction.VOLUME_UP -> RingLightHardwareHelper.adjustMusicVolume(context, AudioManager.ADJUST_RAISE)
+            RingLightAction.VOLUME_DOWN -> RingLightHardwareHelper.adjustMusicVolume(context, AudioManager.ADJUST_LOWER)
+            RingLightAction.MUTE_TOGGLE -> RingLightHardwareHelper.toggleMute(context)
+            RingLightAction.FLASHLIGHT_TORCH -> RingLightHardwareHelper.toggleCameraTorch(context)
             RingLightAction.OPEN_PLAYER -> openMainPlayer()
             RingLightAction.NONE -> Unit
         }
     }
 
-    private fun sendPlaybackAction(action: String) {
-        val intent = Intent(this, MusicPlaybackService::class.java).apply {
-            this.action = action
-        }
-        runCatching { ContextCompat.startForegroundService(this, intent) }
-    }
-
     private fun openMainPlayer() {
-        val intent = Intent(this, MainActivity::class.java).apply {
+        val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("open_now_playing", true)
         }
-        startActivity(intent)
+        runCatching { context.startActivity(intent) }
     }
 
     private fun removeIslandWindow() {
         islandView?.let { runCatching { windowManager?.removeView(it) } }
         islandView = null
         islandParams = null
+        islandManuallyDragged = false
     }
 
     private fun removeRingWindow() {
@@ -344,25 +366,34 @@ class DynamicIslandOverlayService : LifecycleService(), SavedStateRegistryOwner 
         ringPopupParams = null
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        super.onStartCommand(intent, flags, startId)
-        reconcileWindows(PlaybackStateHolder.state.value)
-        return START_STICKY
-    }
-
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        val snap = PlaybackStateHolder.state.value
-        if ((snap.currentTrack != null && snap.overlayEnabled) || snap.ringLightEnabled) {
-            return
-        }
-        stopSelf()
-        super.onTaskRemoved(rootIntent)
-    }
-
-    override fun onDestroy() {
+    private fun removeAllWindows() {
+        showRingSongPopup = false
         removeIslandWindow()
         removeRingPopupWindow()
         removeRingWindow()
-        super.onDestroy()
+    }
+
+    fun destroy() {
+        destroyed = true
+        removeAllWindows()
+        if (initialized && lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        }
+    }
+
+    companion object {
+        /**
+         * Ensures the Dynamic Island capsule never collides with an active Camera Ring Light.
+         */
+        fun computeSafeIslandTopDp(
+            ringLightEnabled: Boolean,
+            ringLightYDp: Float,
+            ringLightSizeDp: Float
+        ): Float {
+            if (!ringLightEnabled) return 14f
+            return (ringLightYDp + ringLightSizeDp + 12f).coerceIn(14f, 180f)
+        }
     }
 }

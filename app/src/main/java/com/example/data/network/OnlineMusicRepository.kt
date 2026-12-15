@@ -1,5 +1,11 @@
 package com.example.data.network
 
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import com.example.model.LyricLine
 import com.example.model.LyricsData
 import com.example.model.Track
@@ -12,12 +18,14 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.io.File
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class OnlineMusicRepository {
@@ -26,9 +34,11 @@ class OnlineMusicRepository {
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
+    private val searchCache = ConcurrentHashMap<String, Pair<Long, List<Track>>>()
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .addInterceptor { chain ->
@@ -37,9 +47,6 @@ class OnlineMusicRepository {
                 .build()
             chain.proceed(request)
         }
-        .addInterceptor(HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BASIC
-        })
         .build()
 
     private val lrcApi: LrcLibApi = Retrofit.Builder()
@@ -82,6 +89,12 @@ class OnlineMusicRepository {
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .build()
         .create(ArchiveOrgApi::class.java)
+
+    private val geniusApi: GeniusApi = Retrofit.Builder()
+        .baseUrl("https://api.genius.com/")
+        .client(client)
+        .build()
+        .create(GeniusApi::class.java)
 
     private fun AudiusTrackDto.toFullTrack(streamBase: String): Track? {
         val trackId = id?.takeIf { it.isNotBlank() } ?: return null
@@ -260,19 +273,22 @@ class OnlineMusicRepository {
     ): Result<List<Track>> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = query.trim()
-            val relatedQueries = buildRelatedQueries(trimmed)
+            val cacheKey = "${trimmed.lowercase()}|${jamendoClientId.trim()}"
+            val now = System.currentTimeMillis()
+            searchCache[cacheKey]?.let { (ts, cachedList) ->
+                if (now - ts < CACHE_TTL_MS && cachedList.isNotEmpty()) {
+                    return@runCatching cachedList
+                }
+            }
+
+            val topRelated = buildRelatedQueries(trimmed).firstOrNull()
 
             val combined = coroutineScope {
                 val hearThisPrimary = async { fetchHearThisTracks(trimmed) }
                 val audiusPrimary = async { fetchAudiusTracks(trimmed) }
                 val archivePrimary = async { fetchArchiveFullTracks(trimmed) }
-
-                // Related ("milte julte") searches run concurrently for YouTube-style breadth
-                val relatedHearThis = relatedQueries.map { rq ->
-                    async { fetchHearThisTracks(rq) }
-                }
-                val relatedAudius = relatedQueries.map { rq ->
-                    async { fetchAudiusTracks(rq) }
+                val relatedHearThis = async {
+                    if (topRelated != null) fetchHearThisTracks(topRelated) else emptyList()
                 }
                 val jamendoAsync = async {
                     if (jamendoClientId.isBlank()) emptyList()
@@ -303,8 +319,7 @@ class OnlineMusicRepository {
                     addAll(hearThisPrimary.await())
                     addAll(audiusPrimary.await())
                     addAll(archivePrimary.await())
-                    relatedHearThis.awaitAll().forEach { addAll(it) }
-                    relatedAudius.awaitAll().forEach { addAll(it) }
+                    addAll(relatedHearThis.await())
                 }
             }
 
@@ -312,7 +327,67 @@ class OnlineMusicRepository {
             if (ranked.isEmpty()) {
                 error("No full-length songs matched \"$trimmed\". Try another song name or artist.")
             }
-            ranked.take(60)
+            val finalResults = ranked.take(50)
+            searchCache[cacheKey] = now to finalResults
+            finalResults
+        }
+    }
+
+    suspend fun downloadTrackOffline(context: Context, track: Track): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (track.isLocal || !track.uri.startsWith("http")) {
+                error("Song is already on your device")
+            }
+            val safeName = "${track.title} - ${track.artist}"
+                .replace(Regex("[^a-zA-Z0-9\\s\\-_]"), "")
+                .trim()
+                .take(70)
+                .ifBlank { "Shujal_Song_${System.currentTimeMillis()}" }
+            val fileName = "$safeName.mp3"
+
+            val req = Request.Builder().url(track.uri).get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
+                val body = resp.body ?: error("Empty audio stream")
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                        put(MediaStore.Audio.Media.TITLE, track.title)
+                        put(MediaStore.Audio.Media.ARTIST, track.artist)
+                        put(MediaStore.Audio.Media.ALBUM, track.album.ifBlank { "Shujal Downloads" })
+                        put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Shujal Music")
+                        put(MediaStore.Audio.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Could not create MediaStore audio entry")
+                    try {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            body.byteStream().use { input -> input.copyTo(out, 16 * 1024) }
+                        } ?: error("Could not open audio output stream")
+                        values.clear()
+                        values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                    } catch (e: Exception) {
+                        runCatching { resolver.delete(uri, null, null) }
+                        throw e
+                    }
+                    "Saved \"$safeName\" to Music/Shujal Music"
+                } else {
+                    val dir = File(
+                        context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir,
+                        "Shujal Music"
+                    ).apply { mkdirs() }
+                    val dest = File(dir, fileName)
+                    dest.outputStream().use { out ->
+                        body.byteStream().use { input -> input.copyTo(out, 16 * 1024) }
+                    }
+                    MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf("audio/mpeg"), null)
+                    "Saved \"$safeName\" offline"
+                }
+            }
         }
     }
 
@@ -358,12 +433,292 @@ class OnlineMusicRepository {
                 trackKey = trackKey,
                 plainLyrics = plainRaw,
                 syncedLines = parseLrcLines(syncedRaw),
-                isManual = false
+                isManual = false,
+                sourceName = if (syncedRaw.isNotBlank()) "Synced LRC" else "LRCLIB"
+            )
+        }
+    }
+
+    suspend fun fetchGeniusLyrics(
+        trackKey: String,
+        title: String,
+        artist: String,
+        accessToken: String
+    ): Result<LyricsData> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTitle = cleanTrackTitleForGenius(title)
+            val cleanArtist = cleanArtistForGenius(artist)
+            val queryList = buildList {
+                if (cleanArtist.isNotBlank()) add("$cleanTitle $cleanArtist")
+                if (cleanTitle.isNotBlank()) add(cleanTitle)
+            }.distinct()
+
+            if (!isValidGeniusToken(accessToken)) {
+                val searchUrl = buildGeniusSearchUrl(cleanTitle, cleanArtist)
+                return@runCatching LyricsData(
+                    trackKey = trackKey,
+                    plainLyrics = "",
+                    syncedLines = emptyList(),
+                    isManual = false,
+                    sourceName = "Genius.com (Add Token in Secrets)",
+                    sourceUrl = searchUrl
+                )
+            }
+
+            var bestUrl: String? = null
+            var bestTitle = title
+            var bestArtist = artist
+            var bestScore = Int.MIN_VALUE
+
+            for (query in queryList) {
+                val rawJson = runCatching {
+                    geniusApi.searchSongs(
+                        authorization = "Bearer ${accessToken.trim()}",
+                        query = query
+                    ).use { it.string() }
+                }.getOrNull() ?: continue
+
+                val hits = runCatching {
+                    JSONObject(rawJson)
+                        .optJSONObject("response")
+                        ?.optJSONArray("hits")
+                }.getOrNull() ?: continue
+
+                for (i in 0 until hits.length()) {
+                    val hit = hits.optJSONObject(i) ?: continue
+                    val type = hit.optString("type")
+                    if (type.isNotBlank() && type != "song") continue
+                    val res = hit.optJSONObject("result") ?: continue
+                    val url = res.optString("url").takeIf { it.startsWith("https://genius.com/") } ?: continue
+                    val rTitle = res.optString("title", "")
+                    val rArtist = res.optJSONObject("primary_artist")?.optString("name").orEmpty()
+                    val lyricsState = res.optString("lyrics_state")
+
+                    var score = 0
+                    val titleLower = rTitle.lowercase()
+                    val artistLower = rArtist.lowercase()
+                    val qTitle = cleanTitle.lowercase()
+                    val qArtist = cleanArtist.lowercase()
+
+                    if (titleLower == qTitle) score += 100
+                    else if (qTitle.isNotBlank() && titleLower.contains(qTitle)) score += 60
+                    if (qArtist.isNotBlank() && artistLower.contains(qArtist)) score += 50
+                    if (lyricsState == "complete") score += 20
+                    if (titleLower.contains("translation") || titleLower.contains("romanized")) score -= 12
+                    score -= i * 3
+
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestUrl = url
+                        bestTitle = rTitle.ifBlank { title }
+                        bestArtist = rArtist.ifBlank { artist }
+                    }
+                }
+                if (bestUrl != null && bestScore >= 60) break
+            }
+
+            val songUrl = bestUrl ?: error("No matching song found on Genius.com for \"$cleanTitle\"")
+
+            val html = runCatching {
+                val req = Request.Builder()
+                    .url(songUrl)
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    )
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .header("Accept-Language", "en-US,en;q=0.9,hi;q=0.8")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                }
+            }.getOrDefault("")
+
+            val extractedText = extractGeniusLyricsFromHtml(html)
+
+            LyricsData(
+                trackKey = trackKey,
+                plainLyrics = extractedText,
+                syncedLines = emptyList(),
+                isManual = false,
+                sourceName = if (bestArtist.isNotBlank()) "Genius • $bestArtist" else "Genius.com",
+                sourceUrl = songUrl
             )
         }
     }
 
     companion object {
+        private const val CACHE_TTL_MS = 5 * 60 * 1000L
+
+        fun isValidGeniusToken(token: String?): Boolean {
+            val trimmed = token?.trim().orEmpty()
+            return trimmed.length >= 16 &&
+                !trimmed.equals("YOUR_GENIUS_ACCESS_TOKEN", ignoreCase = true) &&
+                !trimmed.startsWith("REPLACE_", ignoreCase = true)
+        }
+
+        fun cleanTrackTitleForGenius(rawTitle: String): String {
+            return rawTitle
+                .replace(Regex("\\.(mp3|m4a|wav|flac|ogg|aac)$", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\([^)]*(official|video|audio|lyric|lyrics|full|song|hd|4k|status|slowed|reverb|lofi|remix|mp3|download)[^)]*\\)", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\[[^]]*(official|video|audio|lyric|lyrics|full|song|hd|4k|mp3|download)[^]]*]", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\b(feat\\.?|ft\\.?)\\s+.*$", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s*[|•]\\s*.*$"), "")
+                .replace('_', ' ')
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .ifBlank { rawTitle.trim() }
+        }
+
+        fun cleanArtistForGenius(rawArtist: String): String {
+            val cleaned = rawArtist
+                .substringBefore("•")
+                .substringBefore(",")
+                .substringBefore("&")
+                .replace(Regex("\\b(feat\\.?|ft\\.?)\\b.*$", RegexOption.IGNORE_CASE), "")
+                .trim()
+            return if (
+                cleaned.equals("Unknown Artist", ignoreCase = true) ||
+                cleaned.equals("<unknown>", ignoreCase = true) ||
+                cleaned.equals("Device", ignoreCase = true) ||
+                cleaned.equals("Online Music", ignoreCase = true)
+            ) "" else cleaned
+        }
+
+        fun buildGeniusSearchUrl(title: String, artist: String): String {
+            val q = listOf(title.trim(), artist.trim()).filter { it.isNotBlank() }.joinToString(" ")
+            val encoded = URLEncoder.encode(q.ifBlank { "hindi songs" }, "UTF-8")
+            return "https://genius.com/search?q=$encoded"
+        }
+
+        /**
+         * Extracts clean lyrics text from a Genius.com song HTML page.
+         * Supports both modern `data-lyrics-container="true"` blocks and legacy `<div class="lyrics">`.
+         */
+        fun extractGeniusLyricsFromHtml(html: String): String {
+            if (html.isBlank()) return ""
+
+            val containers = extractDivBlocksByMarker(html, "data-lyrics-container=\"true\"")
+                .ifEmpty { extractDivBlocksByMarker(html, "data-lyrics-container='true'") }
+                .ifEmpty { extractDivBlocksByMarker(html, "class=\"lyrics\"") }
+
+            if (containers.isEmpty()) return ""
+
+            val cleanedParts = containers.mapNotNull { rawBlock ->
+                // Strip Genius contributor/translation header blocks excluded from selection
+                val withoutExcluded = stripDivBlocksByMarker(rawBlock, "data-exclude-from-selection=\"true\"")
+                val withoutScripts = withoutExcluded
+                    .replace(Regex("<script[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("<style[^>]*>[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("<svg[^>]*>[\\s\\S]*?</svg>", RegexOption.IGNORE_CASE), "")
+
+                val withNewlines = withoutScripts
+                    .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+                    .replace(Regex("</(p|div|li|h[1-6])>", RegexOption.IGNORE_CASE), "\n")
+
+                val noTags = withNewlines.replace(Regex("<[^>]+>"), "")
+                val decoded = decodeHtmlEntities(noTags)
+                val normalized = decoded
+                    .lines()
+                    .joinToString("\n") { it.trim() }
+                    .replace(Regex("\n{3,}"), "\n\n")
+                    .trim()
+                normalized.takeIf { it.isNotBlank() }
+            }
+
+            return cleanedParts
+                .joinToString("\n\n")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+        }
+
+        private fun extractDivBlocksByMarker(html: String, marker: String): List<String> {
+            val results = mutableListOf<String>()
+            var searchFrom = 0
+            while (true) {
+                val markerIdx = html.indexOf(marker, startIndex = searchFrom, ignoreCase = true)
+                if (markerIdx < 0) break
+                val openStart = html.lastIndexOf("<div", startIndex = markerIdx, ignoreCase = true)
+                if (openStart < 0) {
+                    searchFrom = markerIdx + marker.length
+                    continue
+                }
+                val openEnd = html.indexOf('>', startIndex = markerIdx)
+                if (openEnd < 0) break
+
+                val closeEnd = findMatchingDivCloseEnd(html, openEnd + 1)
+                if (closeEnd <= openEnd) break
+                val inner = html.substring(openEnd + 1, closeEnd - "</div>".length)
+                results += inner
+                searchFrom = closeEnd
+            }
+            return results
+        }
+
+        private fun stripDivBlocksByMarker(html: String, marker: String): String {
+            var current = html
+            while (true) {
+                val markerIdx = current.indexOf(marker, ignoreCase = true)
+                if (markerIdx < 0) break
+                val openStart = current.lastIndexOf("<div", startIndex = markerIdx, ignoreCase = true)
+                val openEnd = current.indexOf('>', startIndex = markerIdx)
+                if (openStart < 0 || openEnd < 0) break
+                val closeEnd = findMatchingDivCloseEnd(current, openEnd + 1)
+                if (closeEnd <= openStart) break
+                current = current.removeRange(openStart, closeEnd)
+            }
+            return current
+        }
+
+        private fun findMatchingDivCloseEnd(html: String, startAfterOpenTag: Int): Int {
+            var depth = 1
+            var i = startAfterOpenTag
+            val len = html.length
+            while (i < len && depth > 0) {
+                val nextOpen = html.indexOf("<div", startIndex = i, ignoreCase = true)
+                val nextClose = html.indexOf("</div", startIndex = i, ignoreCase = true)
+                if (nextClose < 0) return len
+                if (nextOpen in 0 until nextClose) {
+                    depth++
+                    i = nextOpen + 4
+                } else {
+                    depth--
+                    val closeTagEnd = html.indexOf('>', startIndex = nextClose)
+                    i = if (closeTagEnd >= 0) closeTagEnd + 1 else nextClose + 6
+                }
+            }
+            return i
+        }
+
+        private fun decodeHtmlEntities(input: String): String {
+            var text = input
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&#39;", "'")
+                .replace("&#x27;", "'")
+                .replace("&nbsp;", " ")
+                .replace("&rsquo;", "’")
+                .replace("&lsquo;", "‘")
+                .replace("&ldquo;", "“")
+                .replace("&rdquo;", "”")
+                .replace("&mdash;", "—")
+                .replace("&ndash;", "–")
+                .replace("&hellip;", "…")
+
+            text = Regex("&#x([0-9a-fA-F]+);").replace(text) { m ->
+                val code = m.groupValues[1].toIntOrNull(16)
+                if (code != null && code in 1..0xFFFF) code.toChar().toString() else m.value
+            }
+            text = Regex("&#(\\d+);").replace(text) { m ->
+                val code = m.groupValues[1].toIntOrNull()
+                if (code != null && code in 1..0xFFFF) code.toChar().toString() else m.value
+            }
+            return text
+        }
+
         private val stopWords = setOf(
             "song", "songs", "video", "videos", "full", "hd", "4k", "official", "audio",
             "music", "lyrics", "lyric", "status", "mp3", "new", "latest", "best", "hit", "hits"
