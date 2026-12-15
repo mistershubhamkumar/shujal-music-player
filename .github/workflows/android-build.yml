@@ -50,11 +50,43 @@ jobs:
             yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Restore consistent signing keystore
+      - name: Restore cached signing keystore
+        uses: actions/cache@v4
+        with:
+          path: .ci-keystore/debug.keystore
+          key: shujal-debug-keystore-v1
+
+      - name: Prepare consistent signing keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f "debug.keystore.base64" ] && [ ! -f "debug.keystore" ]; then
+          mkdir -p .ci-keystore
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            cp debug.keystore .ci-keystore/debug.keystore
+            echo "Restored debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64"
+          elif [ -f "debug.keystore.base64" ] && [ -s "debug.keystore.base64" ]; then
             base64 -d debug.keystore.base64 > debug.keystore
+            cp debug.keystore .ci-keystore/debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64"
+          elif [ -f ".ci-keystore/debug.keystore" ] && [ -s ".ci-keystore/debug.keystore" ]; then
+            cp .ci-keystore/debug.keystore debug.keystore
+            echo "Restored debug.keystore from GitHub Actions cache"
+          elif [ ! -f "debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storetype PKCS12 \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Shujal Music Player,O=Shujal,C=IN"
+            cp debug.keystore .ci-keystore/debug.keystore
+            echo "Generated debug.keystore for CI signing"
           fi
+          ls -lh debug.keystore
 
       - name: Prepare optional Secrets (.env)
         env:
@@ -175,7 +207,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete "${{ steps.version.outputs.tag }}" --yes 2>/dev/null || true
+          gh release delete "${{ steps.version.outputs.tag }}" --yes --cleanup-tag 2>/dev/null || true
           gh release create "${{ steps.version.outputs.tag }}" \
             dist/Shujal_Music_Player.apk \
             --title "Shujal Music Player v${{ steps.version.outputs.name }}" \
