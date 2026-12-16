@@ -28,6 +28,7 @@ data class PlaybackSnapshot(
     val inAppIslandEnabled: Boolean = true,
     val islandStyle: DynamicIslandStyle = DynamicIslandStyle.CLASSIC_PILL,
     val islandAlwaysExtended: Boolean = false,
+    val islandAutoMinimizeBubble: Boolean = true,
     val ringLightEnabled: Boolean = false,
     val ringLightXFraction: Float = 0.5f,
     val ringLightYDp: Float = 10f,

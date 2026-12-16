@@ -163,7 +163,7 @@ fun HomePlayerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -175,7 +175,8 @@ fun HomePlayerScreen(
         ) {
             GlassCircleIconButton(
                 onClick = { if (track != null) lyricsMode = !lyricsMode },
-                sizeDp = 46.dp,
+                sizeDp = 48.dp,
+                visualSizeDp = 42.dp,
                 isHighlighted = lyricsMode
             ) {
                 Icon(
@@ -339,46 +340,68 @@ fun HomePlayerScreen(
                 }
             }
 
-            // Frosted Glass Bottom Control Deck (Title, Progress Bar, Share/Fav, Transport Controls)
+            // Sleek Compact Frosted Glass Bottom Control Deck
             GlassmorphicSurface(
-                cornerRadius = 30.dp,
-                contentPadding = 16.dp,
+                cornerRadius = 24.dp,
+                contentPadding = 12.dp,
                 tintAlpha = 0.28f,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()
+                // Header Row: Track Title + Artist on Left, Share & Favourite inline on Right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = track.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (snapshot.sleepTimerRemainingMs > 0L) {
-                        Spacer(Modifier.height(4.dp))
+                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                         Text(
-                            text = "Sleep in ${formatTimeMs(snapshot.sleepTimerRemainingMs)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = primary
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Text(
+                            text = if (snapshot.sleepTimerRemainingMs > 0L) {
+                                "${track.artist} • Sleep ${formatTimeMs(snapshot.sleepTimerRemainingMs)}"
+                            } else {
+                                track.artist
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (snapshot.sleepTimerRemainingMs > 0L) primary else muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { onShareTrack(track) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("home_share_button")
+                        ) {
+                            Icon(
+                                Icons.Rounded.IosShare,
+                                contentDescription = "Share song",
+                                tint = onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onToggleFavorite(track) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("home_favorite_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Favourite",
+                                tint = if (isFavorite) primary else onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
 
-                // Frosted Pill Progress Bar + Timestamps
+                // Compact Pill Progress Bar + Timestamps
                 val duration = snapshot.durationMs.coerceAtLeast(1L)
                 var scrubbing by remember { mutableStateOf(false) }
                 var scrubFraction by remember(track.id) { mutableFloatStateOf(0f) }
@@ -394,20 +417,20 @@ fun HomePlayerScreen(
                     ) {
                         Text(
                             text = formatTimeMs(displayMs),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = muted
                         )
                         Text(
                             text = if (track.isRadio) "LIVE" else formatTimeMs(duration),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = muted
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(16.dp)
+                            .height(10.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color.White.copy(alpha = 0.14f))
                             .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
@@ -451,34 +474,12 @@ fun HomePlayerScreen(
                     }
                 }
 
-                // Share & Favourite Row
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { onShareTrack(track) },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("home_share_button")
-                    ) {
-                        Icon(Icons.Rounded.IosShare, contentDescription = "Share song", tint = onSurface)
-                    }
-                    IconButton(
-                        onClick = { onToggleFavorite(track) },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("home_favorite_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Favourite",
-                            tint = if (isFavorite) primary else onSurface
-                        )
-                    }
-                }
+                Spacer(Modifier.height(8.dp))
 
-                // Glassmorphic Circular Transport Controls (Repeat, Prev, Play/Pause, Next, Shuffle)
+                // Crisp Uncrowded Transport Controls (Repeat, Prev, Play/Pause, Next, Shuffle)
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val repeatActive = snapshot.repeatMode != RepeatModeState.OFF
@@ -489,32 +490,29 @@ fun HomePlayerScreen(
                     }
                     GlassCircleIconButton(
                         onClick = onCycleRepeat,
+                        sizeDp = 48.dp,
+                        visualSizeDp = 38.dp,
                         isHighlighted = repeatActive,
                         modifier = Modifier.testTag("home_repeat_button")
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = if (snapshot.repeatMode == RepeatModeState.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                contentDescription = repeatDesc,
-                                tint = if (repeatActive) primary else muted,
-                                modifier = Modifier.size(21.dp)
-                            )
-                            if (snapshot.repeatMode == RepeatModeState.ALL) {
-                                Text("ALL", style = MaterialTheme.typography.labelSmall, color = primary)
-                            }
-                        }
+                        Icon(
+                            imageVector = if (snapshot.repeatMode == RepeatModeState.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            contentDescription = repeatDesc,
+                            tint = if (repeatActive) primary else muted,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
 
                     SculptedCircleButton(
-                        sizeDp = 54,
+                        sizeDp = 48,
                         onClick = onPrevious,
                         testTag = "home_prev_button"
                     ) {
-                        Icon(Icons.Rounded.FastRewind, contentDescription = "Previous", tint = onSurface, modifier = Modifier.size(25.dp))
+                        Icon(Icons.Rounded.FastRewind, contentDescription = "Previous", tint = onSurface, modifier = Modifier.size(22.dp))
                     }
 
                     SculptedCircleButton(
-                        sizeDp = 70,
+                        sizeDp = 56,
                         onClick = onPlayPause,
                         isAccent = true,
                         testTag = "home_play_pause_button"
@@ -523,20 +521,22 @@ fun HomePlayerScreen(
                             imageVector = if (snapshot.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (snapshot.isPlaying) "Pause" else "Play",
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
 
                     SculptedCircleButton(
-                        sizeDp = 54,
+                        sizeDp = 48,
                         onClick = onNext,
                         testTag = "home_next_button"
                     ) {
-                        Icon(Icons.Rounded.FastForward, contentDescription = "Next", tint = onSurface, modifier = Modifier.size(25.dp))
+                        Icon(Icons.Rounded.FastForward, contentDescription = "Next", tint = onSurface, modifier = Modifier.size(22.dp))
                     }
 
                     GlassCircleIconButton(
                         onClick = onToggleShuffle,
+                        sizeDp = 48.dp,
+                        visualSizeDp = 38.dp,
                         isHighlighted = snapshot.shuffleEnabled,
                         modifier = Modifier.testTag("home_shuffle_button")
                     ) {
@@ -544,7 +544,7 @@ fun HomePlayerScreen(
                             imageVector = Icons.Rounded.Shuffle,
                             contentDescription = if (snapshot.shuffleEnabled) "Shuffle On" else "Shuffle Off",
                             tint = if (snapshot.shuffleEnabled) primary else muted,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }

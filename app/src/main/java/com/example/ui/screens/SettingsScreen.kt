@@ -112,6 +112,7 @@ fun SettingsScreen(
     onSetDynamicIslandInApp: (Boolean) -> Unit,
     onSelectDynamicIslandStyle: (DynamicIslandStyle) -> Unit,
     onSetDynamicIslandAlwaysExtended: (Boolean) -> Unit,
+    onSetDynamicIslandAutoMinimizeBubble: (Boolean) -> Unit,
     onSetRingLightEnabled: (Boolean) -> Unit,
     onStartRingLightCursorEdit: () -> Unit,
     onResetRingLightPosition: () -> Unit,
@@ -561,6 +562,11 @@ fun SettingsScreen(
                     "Always Extended Capsule (Long Bar)",
                     prefs.dynamicIslandAlwaysExtended,
                     onSetDynamicIslandAlwaysExtended
+                )
+                SettingsToggle(
+                    "Auto-Minimize to Movable Corner Circle",
+                    prefs.dynamicIslandAutoMinimizeBubble,
+                    onSetDynamicIslandAutoMinimizeBubble
                 )
                 SettingsToggle("Swipe Gestures on Player", prefs.gesturesEnabled, onSetGestures)
                 SettingsToggle("Lock Screen & Notification Controls", prefs.lockScreenControls, onSetLockScreenControls)

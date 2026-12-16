@@ -314,6 +314,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         inAppIslandEnabled = prefs.dynamicIslandInAppEnabled,
                         islandStyle = prefs.dynamicIslandStyle,
                         islandAlwaysExtended = prefs.dynamicIslandAlwaysExtended,
+                        islandAutoMinimizeBubble = prefs.dynamicIslandAutoMinimizeBubble,
                         ringLightEnabled = prefs.ringLightEnabled,
                         ringLightXFraction = prefs.ringLightXFraction,
                         ringLightYDp = prefs.ringLightYDp,
@@ -794,6 +795,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDynamicIslandAlwaysExtended(alwaysExtended: Boolean) {
         PlaybackStateHolder.update { it.copy(islandAlwaysExtended = alwaysExtended) }
         viewModelScope.launch { prefsRepo.setDynamicIslandAlwaysExtended(alwaysExtended) }
+    }
+    fun setDynamicIslandAutoMinimizeBubble(enabled: Boolean) {
+        PlaybackStateHolder.update { it.copy(islandAutoMinimizeBubble = enabled) }
+        viewModelScope.launch { prefsRepo.setDynamicIslandAutoMinimizeBubble(enabled) }
     }
     fun setRingLightEnabled(enabled: Boolean) {
         PlaybackStateHolder.update { it.copy(ringLightEnabled = enabled) }

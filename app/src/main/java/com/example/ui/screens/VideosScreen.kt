@@ -68,7 +68,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.VideoPlaybackProgressEntity
 import com.example.model.VideoItem
-import com.example.model.VideoSortOrder
 import com.example.ui.AsyncLoadState
 import com.example.ui.components.AdMobBanner
 import com.example.ui.components.GlassCard
@@ -117,8 +116,6 @@ fun VideosScreen(
     var selectedTab by remember { mutableStateOf(VideosSectionTab.OFFLINE) }
     var offlineSearchQuery by remember { mutableStateOf("") }
     var onlineSearchQuery by remember { mutableStateOf("") }
-    var selectedFolder by remember { mutableStateOf("All") }
-    var sortOrder by remember { mutableStateOf(VideoSortOrder.NEWEST) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var infoDialogVideo by remember { mutableStateOf<VideoItem?>(null) }
     var confirmDeleteVideo by remember { mutableStateOf<VideoItem?>(null) }
@@ -137,24 +134,14 @@ fun VideosScreen(
         }
     }
 
-    val folderNames = remember(offlineVideos) {
-        listOf("All") + offlineVideos.map { it.subtitle.ifBlank { "Device Videos" } }.distinct().sorted()
-    }
-
-    val filteredOfflineVideos = remember(offlineVideos, offlineSearchQuery, selectedFolder, sortOrder) {
-        val base = offlineVideos.filter { video ->
-            val matchesFolder = selectedFolder == "All" || video.subtitle == selectedFolder
-            val matchesQuery = offlineSearchQuery.isBlank() ||
-                video.title.contains(offlineSearchQuery, ignoreCase = true) ||
-                video.subtitle.contains(offlineSearchQuery, ignoreCase = true)
-            matchesFolder && matchesQuery
-        }
-        when (sortOrder) {
-            VideoSortOrder.NEWEST -> base.sortedByDescending { it.dateAddedSec }
-            VideoSortOrder.TITLE -> base.sortedBy { it.title.lowercase() }
-            VideoSortOrder.DURATION -> base.sortedByDescending { it.durationMs }
-            VideoSortOrder.SIZE -> base.sortedByDescending { it.sizeBytes }
-        }
+    val filteredOfflineVideos = remember(offlineVideos, offlineSearchQuery) {
+        offlineVideos
+            .filter { video ->
+                offlineSearchQuery.isBlank() ||
+                    video.title.contains(offlineSearchQuery, ignoreCase = true) ||
+                    video.subtitle.contains(offlineSearchQuery, ignoreCase = true)
+            }
+            .sortedByDescending { it.dateAddedSec }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -250,32 +237,6 @@ fun VideosScreen(
 
             when (selectedTab) {
                 VideosSectionTab.OFFLINE -> {
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(VideoSortOrder.entries) { order ->
-                                FilterChip(
-                                    selected = sortOrder == order,
-                                    onClick = { sortOrder = order },
-                                    label = { Text("Sort: ${order.label}") }
-                                )
-                            }
-                        }
-                    }
-
-                    if (folderNames.size > 2) {
-                        item {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(folderNames) { folder ->
-                                    FilterChip(
-                                        selected = selectedFolder == folder,
-                                        onClick = { selectedFolder = folder },
-                                        label = { Text(folder) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     if (filteredOfflineVideos.isEmpty()) {
                         item {
                             GlassmorphicSurface(cornerRadius = 24.dp, contentPadding = 20.dp) {
@@ -299,7 +260,7 @@ fun VideosScreen(
                                     Spacer(Modifier.height(6.dp))
                                     Text(
                                         if (isScanningVideos) "Scanning all videos on your device..."
-                                        else "No videos found matching your filter on device storage.",
+                                        else "No videos found on device storage.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

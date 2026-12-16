@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
@@ -48,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,6 +101,10 @@ fun DynamicIslandCapsule(
     style: DynamicIslandStyle = DynamicIslandStyle.CLASSIC_PILL,
     alwaysExtended: Boolean = false,
     isFloatingOverlay: Boolean = false,
+    initialExpanded: Boolean = false,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    onInteraction: (() -> Unit)? = null,
+    onMinimizeToBubble: (() -> Unit)? = null,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -107,7 +113,10 @@ fun DynamicIslandCapsule(
     onDragDelta: ((Float, Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(initialExpanded) { mutableStateOf(initialExpanded) }
+    LaunchedEffect(expanded) {
+        onExpandedChange?.invoke(expanded)
+    }
     val isWideMode = alwaysExtended || style == DynamicIslandStyle.WIDE_CAPSULE
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
@@ -172,7 +181,10 @@ fun DynamicIslandCapsule(
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
-            .clickable { expanded = !expanded }
+            .clickable {
+                expanded = !expanded
+                onInteraction?.invoke()
+            }
             .padding(
                 horizontal = if (expanded) 16.dp else if (isWideMode) 14.dp else 10.dp,
                 vertical = if (expanded) 14.dp else if (isWideMode) 9.dp else 7.dp
@@ -278,7 +290,10 @@ fun DynamicIslandCapsule(
                 if (!expanded) {
                     if (style != DynamicIslandStyle.MINIMAL_NOTCH || isWideMode) {
                         IconButton(
-                            onClick = onPrevious,
+                            onClick = {
+                                onInteraction?.invoke()
+                                onPrevious()
+                            },
                             modifier = Modifier
                                 .size(32.dp)
                                 .minimumInteractiveComponentSize()
@@ -297,7 +312,10 @@ fun DynamicIslandCapsule(
                             .size(36.dp)
                             .clip(CircleShape)
                             .background(spec.playBgBrush)
-                            .clickable(onClick = onPlayPause)
+                            .clickable {
+                                onInteraction?.invoke()
+                                onPlayPause()
+                            }
                             .testTag("island_play_pause_button"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -315,7 +333,10 @@ fun DynamicIslandCapsule(
                         }
                     }
                     IconButton(
-                        onClick = onNext,
+                        onClick = {
+                            onInteraction?.invoke()
+                            onNext()
+                        },
                         modifier = Modifier
                             .size(32.dp)
                             .minimumInteractiveComponentSize()
@@ -329,6 +350,23 @@ fun DynamicIslandCapsule(
                         )
                     }
                 } else {
+                    if (onMinimizeToBubble != null) {
+                        IconButton(
+                            onClick = onMinimizeToBubble,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .testTag("island_minimize_bubble_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloseFullscreen,
+                                contentDescription = "Minimize to corner circle",
+                                tint = spec.textColor.copy(alpha = 0.88f),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onOpenPlayer,
                         modifier = Modifier
@@ -413,7 +451,10 @@ fun DynamicIslandCapsule(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
-                            onClick = onPrevious,
+                            onClick = {
+                                onInteraction?.invoke()
+                                onPrevious()
+                            },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("island_expanded_prev")
@@ -430,7 +471,10 @@ fun DynamicIslandCapsule(
                                 .size(48.dp)
                                 .clip(CircleShape)
                                 .background(Brush.linearGradient(listOf(spec.accentColor, spec.secondaryAccent)))
-                                .clickable(onClick = onPlayPause)
+                                .clickable {
+                                    onInteraction?.invoke()
+                                    onPlayPause()
+                                }
                                 .testTag("island_expanded_play_pause"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -442,7 +486,10 @@ fun DynamicIslandCapsule(
                             )
                         }
                         IconButton(
-                            onClick = onNext,
+                            onClick = {
+                                onInteraction?.invoke()
+                                onNext()
+                            },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("island_expanded_next")
@@ -457,6 +504,116 @@ fun DynamicIslandCapsule(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun DynamicIslandBubble(
+    track: Track,
+    isPlaying: Boolean,
+    visualizerLevels: List<Float>,
+    style: DynamicIslandStyle = DynamicIslandStyle.CLASSIC_PILL,
+    isFloatingOverlay: Boolean = false,
+    onClick: () -> Unit,
+    onDragDelta: ((Float, Float) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+
+    val infiniteTransition = rememberInfiniteTransition(label = "bubble_anim")
+    val glowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "bubble_glow"
+    )
+    val spinAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(6500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "bubble_spin"
+    )
+
+    val spec = remember(style, primary, secondary, isPlaying, glowAlpha) {
+        buildIslandVisualSpec(style, primary, secondary, isPlaying, glowAlpha)
+    }
+    val beatScale = if (isPlaying) {
+        1f + ((visualizerLevels.firstOrNull() ?: 0.2f).coerceIn(0f, 1f) * 0.05f)
+    } else 1f
+
+    val dragModifier = if (onDragDelta != null) {
+        Modifier.pointerInput(Unit) {
+            detectDragGestures { change, dragAmount ->
+                change.consume()
+                onDragDelta(dragAmount.x, dragAmount.y)
+            }
+        }
+    } else Modifier
+
+    Box(
+        modifier = modifier
+            .then(dragModifier)
+            .size(50.dp)
+            .graphicsLayer {
+                scaleX = beatScale
+                scaleY = beatScale
+            }
+            .shadow(
+                elevation = 16.dp,
+                shape = CircleShape,
+                ambientColor = spec.shadowColor,
+                spotColor = spec.shadowColor
+            )
+            .clip(CircleShape)
+            .background(spec.containerBrush)
+            .border(
+                width = 2.dp,
+                brush = Brush.sweepGradient(
+                    listOf(
+                        spec.accentColor.copy(alpha = if (isPlaying) glowAlpha else 0.5f),
+                        spec.secondaryAccent.copy(alpha = if (isPlaying) 0.9f else 0.4f),
+                        Color.White.copy(alpha = 0.4f),
+                        spec.accentColor.copy(alpha = if (isPlaying) glowAlpha else 0.5f)
+                    )
+                ),
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick)
+            .testTag(if (isFloatingOverlay) "floating_dynamic_bubble" else "in_app_dynamic_bubble"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .graphicsLayer {
+                    if (isPlaying) rotationZ = spinAngle
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            TrackArtworkImage(
+                artworkUri = track.artworkUri,
+                isRadio = track.isRadio,
+                contentDescription = "Open Dynamic Island player for ${track.title}",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .border(1.dp, spec.accentColor.copy(alpha = 0.85f), CircleShape)
+            )
         }
     }
 }

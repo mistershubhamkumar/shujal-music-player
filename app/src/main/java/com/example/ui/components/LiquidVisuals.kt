@@ -226,6 +226,7 @@ fun GlassCircleIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     sizeDp: Dp = 48.dp,
+    visualSizeDp: Dp = sizeDp,
     isHighlighted: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -233,31 +234,38 @@ fun GlassCircleIconButton(
     val surface = MaterialTheme.colorScheme.surface
     Box(
         modifier = modifier
-            .size(sizeDp)
+            .size(sizeDp.coerceAtLeast(48.dp))
             .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = if (isHighlighted) {
-                        listOf(primary.copy(alpha = 0.36f), surface.copy(alpha = 0.42f))
-                    } else {
-                        listOf(Color.White.copy(alpha = 0.16f), surface.copy(alpha = 0.28f))
-                    }
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        if (isHighlighted) primary.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.42f),
-                        Color.White.copy(alpha = 0.10f)
-                    )
-                ),
-                shape = CircleShape
-            )
             .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-        content = content
-    )
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(visualSizeDp)
+                .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        colors = if (isHighlighted) {
+                            listOf(primary.copy(alpha = 0.36f), surface.copy(alpha = 0.42f))
+                        } else {
+                            listOf(Color.White.copy(alpha = 0.16f), surface.copy(alpha = 0.28f))
+                        }
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            if (isHighlighted) primary.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.42f),
+                            Color.White.copy(alpha = 0.10f)
+                        )
+                    ),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -370,14 +378,14 @@ fun MiniPlayerBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
             ) {
                 TrackArtworkImage(
                     artworkUri = track.artworkUri,
@@ -389,13 +397,13 @@ fun MiniPlayerBar(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = track.artist,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -26,9 +26,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
@@ -81,6 +85,7 @@ import com.example.model.RingLightAction
 import com.example.model.Track
 import com.example.model.VideoItem
 import com.example.overlay.FloatingOverlayManager
+import com.example.ui.components.DynamicIslandBubble
 import com.example.ui.components.DynamicIslandCapsule
 import com.example.ui.components.InAppCameraRingLightLayer
 import com.example.ui.components.LiquidAuroraBackground
@@ -177,6 +182,15 @@ fun ShujalMusicRoot(
     var ringLightCursorEditing by remember { mutableStateOf(false) }
     var showRingLightSongPopup by remember { mutableStateOf(false) }
     var requestedUpgradeVideoPerm by remember { mutableStateOf(false) }
+
+    // In-app Dynamic Island auto-minimize to movable corner circle bubble
+    var isInAppBubbleMinimized by remember { mutableStateOf(false) }
+    var islandStartExpanded by remember { mutableStateOf(false) }
+    var isInAppIslandExpanded by remember { mutableStateOf(false) }
+    var inAppIslandInteractionTick by remember { mutableIntStateOf(0) }
+    var wasInAppPlaying by remember { mutableStateOf(false) }
+    var bubbleOffsetXPx by remember { mutableStateOf<Float?>(null) }
+    var bubbleOffsetYPx by remember { mutableStateOf<Float?>(null) }
 
     // First-install sequential onboarding steps: 0=audio, 1=video, 2=notifications, 3=floating overlay, 4=done
     var prefsReady by remember { mutableStateOf(false) }
@@ -441,6 +455,30 @@ fun ShujalMusicRoot(
         }
     }
 
+    // Reset Dynamic Island bubble when song changes or playback newly resumes
+    LaunchedEffect(playback.currentTrack?.id, playback.isPlaying, prefs.dynamicIslandAutoMinimizeBubble) {
+        if (!prefs.dynamicIslandAutoMinimizeBubble) {
+            isInAppBubbleMinimized = false
+            islandStartExpanded = false
+            wasInAppPlaying = playback.isPlaying
+            return@LaunchedEffect
+        }
+        val newlyResumed = !wasInAppPlaying && playback.isPlaying
+        wasInAppPlaying = playback.isPlaying
+        if (newlyResumed) {
+            isInAppBubbleMinimized = false
+            islandStartExpanded = false
+            inAppIslandInteractionTick++
+        }
+    }
+    LaunchedEffect(playback.currentTrack?.id) {
+        if (playback.currentTrack != null) {
+            isInAppBubbleMinimized = false
+            islandStartExpanded = false
+            inAppIslandInteractionTick++
+        }
+    }
+
     ShujalMusicTheme(
         themeId = prefs.themeId,
         appearanceMode = prefs.appearanceMode,
@@ -554,8 +592,36 @@ fun ShujalMusicRoot(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             val activeTrack = playback.currentTrack
+                            val inAppIslandActive = activeTrack != null &&
+                                prefs.dynamicIslandInAppEnabled &&
+                                !isOnHomeTab &&
+                                activeVideoIndex < 0
+
+                            LaunchedEffect(
+                                inAppIslandActive,
+                                activeTrack?.id,
+                                playback.isPlaying,
+                                prefs.dynamicIslandAutoMinimizeBubble,
+                                isInAppBubbleMinimized,
+                                isInAppIslandExpanded,
+                                inAppIslandInteractionTick
+                            ) {
+                                if (inAppIslandActive &&
+                                    prefs.dynamicIslandAutoMinimizeBubble &&
+                                    !isInAppBubbleMinimized &&
+                                    playback.isPlaying
+                                ) {
+                                    delay(if (isInAppIslandExpanded) 6000L else 4000L)
+                                    isInAppBubbleMinimized = true
+                                    islandStartExpanded = false
+                                }
+                            }
+
+                            val showFullInAppIsland = inAppIslandActive &&
+                                (!prefs.dynamicIslandAutoMinimizeBubble || !isInAppBubbleMinimized)
+
                             AnimatedVisibility(
-                                visible = activeTrack != null && prefs.dynamicIslandInAppEnabled && !isOnHomeTab,
+                                visible = showFullInAppIsland,
                                 enter = slideInVertically { -it } + fadeIn(),
                                 exit = slideOutVertically { -it } + fadeOut()
                             ) {
@@ -584,6 +650,20 @@ fun ShujalMusicRoot(
                                             style = prefs.dynamicIslandStyle,
                                             alwaysExtended = prefs.dynamicIslandAlwaysExtended,
                                             isFloatingOverlay = false,
+                                            initialExpanded = islandStartExpanded,
+                                            onExpandedChange = { exp ->
+                                                isInAppIslandExpanded = exp
+                                                inAppIslandInteractionTick++
+                                            },
+                                            onInteraction = {
+                                                inAppIslandInteractionTick++
+                                            },
+                                            onMinimizeToBubble = if (prefs.dynamicIslandAutoMinimizeBubble) {
+                                                {
+                                                    isInAppBubbleMinimized = true
+                                                    islandStartExpanded = false
+                                                }
+                                            } else null,
                                             onPlayPause = viewModel::togglePlayPause,
                                             onNext = viewModel::skipNext,
                                             onPrevious = viewModel::skipPrevious,
@@ -748,6 +828,7 @@ fun ShujalMusicRoot(
                                             onSetDynamicIslandInApp = viewModel::setDynamicIslandInApp,
                                             onSelectDynamicIslandStyle = viewModel::setDynamicIslandStyle,
                                             onSetDynamicIslandAlwaysExtended = viewModel::setDynamicIslandAlwaysExtended,
+                                            onSetDynamicIslandAutoMinimizeBubble = viewModel::setDynamicIslandAutoMinimizeBubble,
                                             onSetRingLightEnabled = viewModel::setRingLightEnabled,
                                             onStartRingLightCursorEdit = {
                                                 if (!prefs.ringLightEnabled) {
@@ -874,6 +955,50 @@ fun ShujalMusicRoot(
                     },
                     onShowMessage = viewModel::showMessage,
                     onResolveYouTubeStream = viewModel::resolveYouTubeStream
+                )
+            }
+
+            // Draggable Floating Corner Circle Bubble when Dynamic Island auto-minimizes
+            val bubbleTrack = playback.currentTrack
+            val showInAppBubble = bubbleTrack != null &&
+                prefs.dynamicIslandInAppEnabled &&
+                prefs.dynamicIslandAutoMinimizeBubble &&
+                isInAppBubbleMinimized &&
+                !isOnHomeTab &&
+                !showNowPlaying &&
+                activeVideoIndex < 0
+
+            if (showInAppBubble && bubbleTrack != null) {
+                val density = LocalDensity.current
+                val bubbleSizePx = with(density) { 50.dp.toPx() }
+                val marginPx = with(density) { 14.dp.toPx() }
+                val defaultTopPx = with(density) { 78.dp.toPx() }
+                val bottomSafePx = with(density) { 96.dp.toPx() }
+                val maxX = (constraints.maxWidth.toFloat() - bubbleSizePx).coerceAtLeast(0f)
+                val maxY = (constraints.maxHeight.toFloat() - bubbleSizePx - bottomSafePx).coerceAtLeast(0f)
+                val curX = (bubbleOffsetXPx ?: (maxX - marginPx)).coerceIn(0f, maxX)
+                val curY = (bubbleOffsetYPx ?: defaultTopPx).coerceIn(0f, maxY)
+
+                DynamicIslandBubble(
+                    track = bubbleTrack,
+                    isPlaying = playback.isPlaying,
+                    visualizerLevels = playback.visualizerLevels,
+                    style = prefs.dynamicIslandStyle,
+                    isFloatingOverlay = false,
+                    onClick = {
+                        islandStartExpanded = true
+                        isInAppBubbleMinimized = false
+                        inAppIslandInteractionTick++
+                    },
+                    onDragDelta = { dx, dy ->
+                        val baseX = bubbleOffsetXPx ?: (maxX - marginPx)
+                        val baseY = bubbleOffsetYPx ?: defaultTopPx
+                        bubbleOffsetXPx = (baseX + dx).coerceIn(0f, maxX)
+                        bubbleOffsetYPx = (baseY + dy).coerceIn(0f, maxY)
+                    },
+                    modifier = Modifier.offset {
+                        IntOffset(curX.roundToInt(), curY.roundToInt())
+                    }
                 )
             }
 

@@ -103,6 +103,8 @@ class ShujalMusicUnitTest {
         assertTrue(com.example.model.DynamicIslandStyle.WIDE_CAPSULE in styles)
         assertEquals(com.example.model.DynamicIslandStyle.CLASSIC_PILL, UserPreferences().dynamicIslandStyle)
         assertFalse(UserPreferences().dynamicIslandAlwaysExtended)
+        assertTrue(UserPreferences().dynamicIslandAutoMinimizeBubble)
+        assertTrue(com.example.player.PlaybackSnapshot().islandAutoMinimizeBubble)
     }
 
     @Test

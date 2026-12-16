@@ -78,16 +78,16 @@ fun TrackItemRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(bgColor)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(start = 8.dp, end = 2.dp, top = 3.dp, bottom = 3.dp)
             .testTag("track_row_${track.id}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (selectionMode) {
             Checkbox(
@@ -99,8 +99,8 @@ fun TrackItemRow(
 
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
         ) {
             TrackArtworkImage(
                 artworkUri = track.artworkUri,
@@ -117,7 +117,8 @@ fun TrackItemRow(
                     Icon(
                         imageVector = Icons.Rounded.GraphicEq,
                         contentDescription = "Now playing",
-                        tint = MaterialTheme.colorScheme.onPrimary
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -126,7 +127,7 @@ fun TrackItemRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = if (isActive) primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -138,7 +139,7 @@ fun TrackItemRow(
             }
             Text(
                 text = "${track.artist} • $durationLabel",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -153,7 +154,8 @@ fun TrackItemRow(
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Favourite",
-                    tint = if (isFavorite) primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = if (isFavorite) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
@@ -163,7 +165,8 @@ fun TrackItemRow(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "Track options"
+                    contentDescription = "Track options",
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }

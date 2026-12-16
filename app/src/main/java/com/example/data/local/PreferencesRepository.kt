@@ -30,6 +30,7 @@ data class UserPreferences(
     val dynamicIslandInAppEnabled: Boolean = true,
     val dynamicIslandStyle: DynamicIslandStyle = DynamicIslandStyle.CLASSIC_PILL,
     val dynamicIslandAlwaysExtended: Boolean = false,
+    val dynamicIslandAutoMinimizeBubble: Boolean = true,
     val ringLightEnabled: Boolean = false,
     val ringLightXFraction: Float = 0.5f,
     val ringLightYDp: Float = 10f,
@@ -73,6 +74,7 @@ class PreferencesRepository(private val context: Context) {
         val ISLAND_IN_APP = booleanPreferencesKey("dynamic_island_in_app")
         val ISLAND_STYLE = stringPreferencesKey("dynamic_island_style")
         val ISLAND_ALWAYS_EXTENDED = booleanPreferencesKey("dynamic_island_always_extended")
+        val ISLAND_AUTO_MINIMIZE_BUBBLE = booleanPreferencesKey("dynamic_island_auto_minimize_bubble")
         val RING_ENABLED = booleanPreferencesKey("ring_light_enabled")
         val RING_X_FRACTION = floatPreferencesKey("ring_light_x_fraction")
         val RING_Y_DP = floatPreferencesKey("ring_light_y_dp")
@@ -122,6 +124,7 @@ class PreferencesRepository(private val context: Context) {
                 DynamicIslandStyle.valueOf(prefs[Keys.ISLAND_STYLE] ?: DynamicIslandStyle.CLASSIC_PILL.name)
             }.getOrDefault(DynamicIslandStyle.CLASSIC_PILL),
             dynamicIslandAlwaysExtended = prefs[Keys.ISLAND_ALWAYS_EXTENDED] ?: false,
+            dynamicIslandAutoMinimizeBubble = prefs[Keys.ISLAND_AUTO_MINIMIZE_BUBBLE] ?: true,
             ringLightEnabled = prefs[Keys.RING_ENABLED] ?: false,
             ringLightXFraction = (prefs[Keys.RING_X_FRACTION] ?: 0.5f).coerceIn(0.05f, 0.95f),
             ringLightYDp = (prefs[Keys.RING_Y_DP] ?: 10f).coerceIn(-12f, 160f),
@@ -201,6 +204,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDynamicIslandAlwaysExtended(alwaysExtended: Boolean) {
         context.musicDataStore.edit { it[Keys.ISLAND_ALWAYS_EXTENDED] = alwaysExtended }
+    }
+
+    suspend fun setDynamicIslandAutoMinimizeBubble(enabled: Boolean) {
+        context.musicDataStore.edit { it[Keys.ISLAND_AUTO_MINIMIZE_BUBBLE] = enabled }
     }
 
     suspend fun setRingLightEnabled(enabled: Boolean) {

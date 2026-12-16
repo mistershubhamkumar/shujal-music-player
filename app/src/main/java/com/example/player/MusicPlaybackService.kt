@@ -358,6 +358,7 @@ class MusicPlaybackService : MediaSessionService() {
                         inAppIslandEnabled = prefs.dynamicIslandInAppEnabled,
                         islandStyle = prefs.dynamicIslandStyle,
                         islandAlwaysExtended = prefs.dynamicIslandAlwaysExtended,
+                        islandAutoMinimizeBubble = prefs.dynamicIslandAutoMinimizeBubble,
                         ringLightEnabled = prefs.ringLightEnabled,
                         ringLightXFraction = prefs.ringLightXFraction,
                         ringLightYDp = prefs.ringLightYDp,
@@ -387,6 +388,7 @@ class MusicPlaybackService : MediaSessionService() {
                         old.ringLightYDp == new.ringLightYDp &&
                         old.ringLightSizeDp == new.ringLightSizeDp &&
                         old.islandAlwaysExtended == new.islandAlwaysExtended &&
+                        old.islandAutoMinimizeBubble == new.islandAutoMinimizeBubble &&
                         old.islandStyle == new.islandStyle &&
                         old.overlayDismissedForTrackId == new.overlayDismissedForTrackId &&
                         old.isPlaying == new.isPlaying
