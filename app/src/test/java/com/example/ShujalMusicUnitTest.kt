@@ -74,6 +74,7 @@ class ShujalMusicUnitTest {
     fun userPreferences_defaultsAreCleanWithCrossfade() {
         val prefs = UserPreferences()
         assertEquals("classic_mist", prefs.themeId)
+        assertEquals(com.example.model.ThemeAppearanceMode.LIGHT, prefs.appearanceMode)
         assertEquals(3, prefs.crossfadeSeconds)
         assertFalse(prefs.onboardingPermissionsDone)
     }

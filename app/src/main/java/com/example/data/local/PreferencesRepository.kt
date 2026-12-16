@@ -23,7 +23,7 @@ private val Context.musicDataStore: DataStore<Preferences> by preferencesDataSto
 
 data class UserPreferences(
     val themeId: String = "classic_mist",
-    val appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.DARK,
+    val appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.LIGHT,
     val customAccentArgb: Long? = null,
     val onboardingPermissionsDone: Boolean = false,
     val dynamicIslandOverlayEnabled: Boolean = true,
@@ -111,11 +111,11 @@ class PreferencesRepository(private val context: Context) {
 
     val preferencesFlow: Flow<UserPreferences> = context.musicDataStore.data.map { prefs ->
         val hasCustomAccent = prefs[Keys.HAS_CUSTOM_ACCENT] ?: false
-        val appearanceName = prefs[Keys.APPEARANCE_MODE] ?: ThemeAppearanceMode.DARK.name
+        val appearanceName = prefs[Keys.APPEARANCE_MODE] ?: ThemeAppearanceMode.LIGHT.name
         UserPreferences(
             themeId = prefs[Keys.THEME_ID] ?: "classic_mist",
             appearanceMode = runCatching { ThemeAppearanceMode.valueOf(appearanceName) }
-                .getOrDefault(ThemeAppearanceMode.DARK),
+                .getOrDefault(ThemeAppearanceMode.LIGHT),
             customAccentArgb = if (hasCustomAccent) prefs[Keys.CUSTOM_ACCENT] else null,
             onboardingPermissionsDone = prefs[Keys.ONBOARDING_PERMS_DONE] ?: false,
             dynamicIslandOverlayEnabled = prefs[Keys.ISLAND_OVERLAY] ?: true,

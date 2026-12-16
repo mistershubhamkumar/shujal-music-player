@@ -22,7 +22,7 @@ private val AppShapes = Shapes(
 @Composable
 fun ShujalMusicTheme(
     themeId: String = "obsidian_glass",
-    appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.DARK,
+    appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.LIGHT,
     customAccentArgb: Long? = null,
     darkTheme: Boolean = when (appearanceMode) {
         ThemeAppearanceMode.DARK -> true
