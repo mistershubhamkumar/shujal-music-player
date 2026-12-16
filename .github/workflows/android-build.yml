@@ -135,6 +135,8 @@ jobs:
           echo "apk_url=${APK_URL}" >> "$GITHUB_OUTPUT"
 
       - name: Run Unit Tests & Build Installable APK
+        env:
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
         run: |
           gradle :app:testDebugUnitTest --tests "com.example.ShujalMusicUnitTest" :app:assembleDebug \
             -PAPP_VERSION_CODE=${{ steps.version.outputs.code }} \

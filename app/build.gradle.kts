@@ -46,8 +46,16 @@ android {
     buildConfigField("String", "DOWNLOAD_PAGE_URL", "\"$resolvedDownloadPageUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    val envFileAdmobAppId = rootProject.file(".env").takeIf { it.exists() }
+      ?.readLines()
+      ?.firstOrNull { it.trim().startsWith("ADMOB_APP_ID=") }
+      ?.substringAfter("=")
+      ?.trim()
+      ?.trim('"', '\'')
+      ?.takeIf { it.isNotBlank() }
     manifestPlaceholders["ADMOB_APP_ID"] =
       System.getenv("ADMOB_APP_ID")?.takeIf { it.isNotBlank() }
+        ?: envFileAdmobAppId
         ?: "ca-app-pub-3940256099942544~3347511713"
   }
 

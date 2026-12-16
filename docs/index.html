@@ -2,329 +2,1054 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shujal Music Player — Official Android APK Download</title>
-  <meta name="description" content="Download the latest version of Shujal Music Player for Android — Glassmorphism Music & Video Player with Dynamic Island, Camera Ring Light, Genius Lyrics & 5-Band Equalizer." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Shujal Music Player — Official Play-Style APK Store</title>
+  <meta name="description" content="Download & update Shujal Music Player for Android — Animated Glassmorphism Music & HD Video Player with Dynamic Island, Draggable Bubble, Camera Ring Light, Genius Lyrics & 5-Band EQ." />
+  <meta name="theme-color" content="#121318" />
   <link rel="icon" type="image/jpeg" href="./assets/app-icon.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #070b14;
-      --card: rgba(255, 255, 255, 0.06);
-      --card-border: rgba(255, 255, 255, 0.14);
-      --primary: #38bdf8;
-      --secondary: #2dd4bf;
-      --accent: #a855f7;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --radius: 24px;
+      --bg: #111318;
+      --surface: #1a1c23;
+      --surface-2: #222530;
+      --surface-glass: rgba(28, 31, 41, 0.78);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f1f3f8;
+      --text-dim: #9aa0b2;
+      --play-blue: #a8c7fa;
+      --play-blue-deep: #062e6f;
+      --neon-pink: #ff2e93;
+      --neon-purple: #8b5cf6;
+      --neon-cyan: #06b6d4;
+      --neon-green: #22c55e;
+      --neon-amber: #f59e0b;
+      --rainbow: linear-gradient(120deg, #ff2e93, #ff8a00, #ffd400, #22c55e, #06b6d4, #6366f1, #ff2e93);
+      --radius-lg: 24px;
+      --radius-md: 18px;
     }
 
     * {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html {
+      scroll-behavior: smooth;
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background:
-        radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.22), transparent 42%),
-        radial-gradient(circle at 88% 18%, rgba(168, 85, 247, 0.18), transparent 44%),
-        radial-gradient(circle at 50% 92%, rgba(45, 212, 191, 0.14), transparent 48%),
-        var(--bg);
+      font-family: 'Plus Jakarta Sans', 'Google Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
       color: var(--text);
       min-height: 100vh;
-      line-height: 1.55;
-      padding: 20px 14px 48px;
+      line-height: 1.5;
+      overflow-x: hidden;
+      padding-bottom: 92px;
+      position: relative;
     }
 
-    .container {
-      max-width: 920px;
+    /* Animated Colorful Aurora Backdrop */
+    .aurora-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .aurora-blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(85px);
+      opacity: 0.24;
+      animation: floatBlob 14s ease-in-out infinite alternate;
+    }
+
+    .aurora-1 {
+      width: 340px;
+      height: 340px;
+      background: #ff2e93;
+      top: -90px;
+      left: -80px;
+    }
+
+    .aurora-2 {
+      width: 380px;
+      height: 380px;
+      background: #06b6d4;
+      top: 16%;
+      right: -110px;
+      animation-delay: -4s;
+    }
+
+    .aurora-3 {
+      width: 360px;
+      height: 360px;
+      background: #8b5cf6;
+      bottom: 8%;
+      left: 18%;
+      animation-delay: -8s;
+    }
+
+    @keyframes floatBlob {
+      0% { transform: translate(0, 0) scale(1); }
+      50% { transform: translate(28px, -22px) scale(1.08); }
+      100% { transform: translate(-20px, 26px) scale(0.96); }
+    }
+
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes shimmerMove {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    @keyframes fadeUp {
+      from {
+        opacity: 0;
+        transform: translateY(16px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.4); opacity: 0.6; }
+    }
+
+    @keyframes eqBounce {
+      0%, 100% { transform: scaleY(0.28); }
+      50% { transform: scaleY(1); }
+    }
+
+    @keyframes bubbleOrbit {
+      0%, 100% { transform: translate(0, 0) scale(1); }
+      35% { transform: translate(76px, 0) scale(0.95); }
+      70% { transform: translate(76px, 44px) scale(1.05); }
+    }
+
+    /* Sticky Play Store Top App Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      background: rgba(17, 19, 24, 0.86);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .topbar-rainbow {
+      height: 3px;
+      width: 100%;
+      background: var(--rainbow);
+      background-size: 250% 250%;
+      animation: shimmerMove 6s linear infinite;
+    }
+
+    .topbar-inner {
+      max-width: 960px;
       margin: 0 auto;
+      padding: 10px 16px;
       display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    .glass {
-      background: var(--card);
-      border: 1px solid var(--card-border);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border-radius: var(--radius);
-      padding: 24px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
-    }
-
-    .hero {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 22px;
       align-items: center;
       justify-content: space-between;
+      gap: 12px;
     }
 
-    .hero-left {
+    .brand-mini {
       display: flex;
-      gap: 18px;
       align-items: center;
-      flex: 1 1 320px;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: var(--text);
+      text-decoration: none;
     }
 
-    .app-icon {
-      width: 92px;
-      height: 92px;
-      border-radius: 24px;
-      object-fit: cover;
-      border: 2px solid rgba(255, 255, 255, 0.24);
-      box-shadow: 0 12px 30px rgba(56, 189, 248, 0.28);
+    .play-prism {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #00d2ff 0%, #3a7bd5 35%, #ff2e93 70%, #ffd400 100%);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 4px 14px rgba(56, 189, 248, 0.35);
       flex-shrink: 0;
     }
 
-    .title-wrap h1 {
-      font-size: clamp(1.5rem, 3.2vw, 2.1rem);
-      font-weight: 800;
-      letter-spacing: -0.02em;
+    .play-prism svg {
+      width: 16px;
+      height: 16px;
+      fill: #fff;
     }
 
-    .dev-tag {
-      color: var(--primary);
-      font-size: 0.94rem;
-      font-weight: 600;
-      margin-top: 2px;
-    }
-
-    .pill-row {
+    .topbar-actions {
       display: flex;
-      flex-wrap: wrap;
+      align-items: center;
       gap: 8px;
-      margin-top: 10px;
     }
 
-    .pill {
+    .points-chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 4px 11px;
+      gap: 7px;
+      background: rgba(168, 199, 250, 0.14);
+      border: 1px solid rgba(168, 199, 250, 0.32);
+      color: #dbeafe;
+      padding: 6px 12px;
       border-radius: 999px;
       font-size: 0.8rem;
-      font-weight: 600;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-weight: 700;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 10px #22c55e;
+      animation: pulseDot 1.6s ease-in-out infinite;
+    }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.05);
       color: var(--text);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform 0.18s ease, background 0.18s ease;
     }
 
-    .pill.live {
-      background: rgba(45, 212, 191, 0.16);
-      border-color: rgba(45, 212, 191, 0.45);
-      color: #5eead4;
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      transform: scale(1.06);
     }
 
-    .cta-box {
+    .icon-btn.saved {
+      color: #ff4d94;
+      border-color: rgba(255, 77, 148, 0.45);
+      background: rgba(255, 77, 148, 0.14);
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 18px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .reveal {
+      animation: fadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .reveal-d1 { animation-delay: 0.06s; }
+    .reveal-d2 { animation-delay: 0.12s; }
+    .reveal-d3 { animation-delay: 0.18s; }
+    .reveal-d4 { animation-delay: 0.24s; }
+
+    /* Play Store Hero Header */
+    .hero-card {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.02));
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 22px 20px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 22px 50px rgba(0, 0, 0, 0.35);
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 18px;
+    }
+
+    .icon-frame {
+      position: relative;
+      width: 88px;
+      height: 88px;
+      flex-shrink: 0;
+      border-radius: 22px;
+      padding: 3px;
+      background: var(--rainbow);
+      background-size: 220% 220%;
+      animation: shimmerMove 5s ease infinite;
+      box-shadow: 0 12px 28px rgba(255, 46, 147, 0.28), 0 8px 24px rgba(6, 182, 212, 0.25);
+    }
+
+    .icon-frame::before {
+      content: "";
+      position: absolute;
+      inset: -6px;
+      border-radius: 26px;
+      background: var(--rainbow);
+      background-size: 220% 220%;
+      filter: blur(14px);
+      opacity: 0.45;
+      z-index: -1;
+      animation: shimmerMove 5s ease infinite;
+    }
+
+    .app-icon {
+      width: 100%;
+      height: 100%;
+      border-radius: 19px;
+      object-fit: cover;
+      display: block;
+      background: #000;
+    }
+
+    .hero-title-area {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .hero-title-area h1 {
+      font-size: clamp(1.42rem, 4.2vw, 2.05rem);
+      font-weight: 800;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      background: linear-gradient(95deg, #ffffff 10%, #d8e7ff 55%, #f9a8d4 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .dev-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 5px;
+    }
+
+    .dev-name {
+      color: #8ab4f8;
+      font-weight: 700;
+      font-size: 0.94rem;
+      text-decoration: none;
+    }
+
+    .verified-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #67e8f9;
+      background: rgba(6, 182, 212, 0.14);
+      border: 1px solid rgba(6, 182, 212, 0.32);
+    }
+
+    .sub-meta {
+      margin-top: 4px;
+      color: var(--text-dim);
+      font-size: 0.8rem;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .eq-mini {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2.5px;
+      height: 14px;
+    }
+
+    .eq-mini span {
+      width: 3px;
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(180deg, #ff2e93, #06b6d4);
+      transform-origin: bottom;
+      animation: eqBounce 0.9s ease-in-out infinite;
+    }
+
+    .eq-mini span:nth-child(2) { animation-delay: 0.2s; }
+    .eq-mini span:nth-child(3) { animation-delay: 0.4s; }
+    .eq-mini span:nth-child(4) { animation-delay: 0.15s; }
+
+    /* Play Store 3-Column Metrics Strip */
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      margin: 20px 0 18px;
+      padding: 12px 4px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      text-align: center;
+    }
+
+    .metric-cell {
+      position: relative;
+      padding: 2px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+    }
+
+    .metric-cell:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      top: 18%;
+      height: 64%;
+      width: 1px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .metric-val {
+      font-size: 0.98rem;
+      font-weight: 800;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .metric-sub {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      font-weight: 500;
+    }
+
+    .age-box {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.6px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 0 5px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      line-height: 1.3;
+    }
+
+    /* Play Store Install / Download CTA */
+    .cta-stack {
       display: flex;
       flex-direction: column;
       gap: 10px;
-      min-width: 240px;
-      flex: 0 1 280px;
     }
 
-    .btn-primary {
+    .install-btn {
+      position: relative;
+      overflow: hidden;
+      width: 100%;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 10px;
+      padding: 15px 22px;
+      border-radius: 999px;
+      border: none;
       text-decoration: none;
-      background: linear-gradient(135deg, var(--primary), var(--secondary));
-      color: #04101d;
       font-weight: 800;
       font-size: 1rem;
-      padding: 15px 22px;
-      border-radius: 16px;
-      box-shadow: 0 12px 28px rgba(56, 189, 248, 0.35);
+      color: #071326;
+      background: linear-gradient(110deg, #93c5fd, #67e8f9, #f9a8d4, #93c5fd);
+      background-size: 240% 240%;
+      animation: shimmerMove 5s ease infinite;
+      box-shadow: 0 12px 30px rgba(56, 189, 248, 0.32), 0 4px 16px rgba(244, 114, 182, 0.22);
+      cursor: pointer;
       transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .install-btn:hover {
+      transform: translateY(-2px) scale(1.01);
+      box-shadow: 0 16px 36px rgba(56, 189, 248, 0.45);
+    }
+
+    .install-btn:active {
+      transform: scale(0.985);
+    }
+
+    .install-btn::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -60%;
+      width: 40%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+      transform: skewX(-24deg);
+      animation: btnShine 3.4s ease-in-out infinite;
+    }
+
+    @keyframes btnShine {
+      0% { left: -60%; }
+      45%, 100% { left: 135%; }
+    }
+
+    .install-progress {
+      display: none;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      padding: 4px;
+      border: 1px solid rgba(168, 199, 250, 0.35);
+    }
+
+    .install-progress.active {
+      display: block;
+    }
+
+    .install-progress-bar {
+      height: 8px;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--rainbow);
+      background-size: 200% 200%;
+      animation: shimmerMove 2s linear infinite;
+      transition: width 0.35s ease;
+    }
+
+    .install-status-text {
+      font-size: 0.78rem;
+      color: #a8c7fa;
       text-align: center;
+      margin-top: 4px;
+      font-weight: 600;
     }
 
-    .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 16px 34px rgba(56, 189, 248, 0.48);
+    .secondary-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
     }
 
-    .btn-secondary {
+    .btn-outline {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      text-decoration: none;
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      gap: 7px;
+      padding: 10px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
       color: var(--text);
+      font-size: 0.84rem;
       font-weight: 600;
-      font-size: 0.9rem;
-      padding: 11px 16px;
-      border-radius: 14px;
-      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
     }
 
-    .section-title {
-      font-size: 1.15rem;
-      font-weight: 700;
-      margin-bottom: 12px;
+    .btn-outline:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(168, 199, 250, 0.45);
+    }
+
+    /* Section Headings (Play Store Style with Arrow) */
+    .section-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .section-head h2 {
+      font-size: 1.18rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .arrow-circle {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-dim);
+      font-size: 1.05rem;
+      text-decoration: none;
+    }
+
+    /* Play Store Horizontal Screenshot Promo Strip */
+    .promo-strip {
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      padding: 4px 2px 10px;
+      scrollbar-width: none;
+    }
+
+    .promo-strip::-webkit-scrollbar {
+      display: none;
+    }
+
+    .promo-card {
+      flex: 0 0 185px;
+      scroll-snap-align: start;
+      border-radius: 18px;
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+    }
+
+    @media (min-width: 760px) {
+      .promo-card {
+        flex: 0 0 218px;
+      }
+    }
+
+    .promo-card:hover {
+      transform: translateY(-5px) scale(1.015);
+      box-shadow: 0 18px 36px rgba(56, 189, 248, 0.22);
+    }
+
+    .promo-banner {
+      padding: 10px 10px 9px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      text-align: center;
+      color: #fff;
+      letter-spacing: 0.01em;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    .banner-cyan { background: linear-gradient(135deg, #0ea5e9, #6366f1); }
+    .banner-pink { background: linear-gradient(135deg, #ec4899, #8b5cf6); }
+    .banner-teal { background: linear-gradient(135deg, #14b8a6, #3b82f6); }
+    .banner-amber { background: linear-gradient(135deg, #f97316, #ec4899); }
+
+    .promo-img-wrap {
+      position: relative;
+      aspect-ratio: 9 / 15.5;
+      background: #090b10;
+      overflow: hidden;
+    }
+
+    .promo-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Interactive Animated Card #4 */
+    .live-demo-stage {
+      height: 100%;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: radial-gradient(circle at 30% 20%, rgba(236, 72, 153, 0.32), transparent 55%),
+                  radial-gradient(circle at 80% 80%, rgba(6, 182, 212, 0.32), transparent 55%),
+                  #0c0f18;
+    }
+
+    .demo-island {
+      background: #040507;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      padding: 7px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+    }
+
+    .demo-disc {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--rainbow);
+      animation: spinSlow 4s linear infinite;
+      border: 2px solid #fff;
+      flex-shrink: 0;
+    }
+
+    .demo-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 36px;
+      justify-content: center;
+    }
+
+    .demo-bars i {
+      display: block;
+      width: 5px;
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(180deg, #ff2e93, #a855f7, #06b6d4);
+      transform-origin: bottom;
+      animation: eqBounce 0.85s ease-in-out infinite;
+    }
+
+    .demo-bars i:nth-child(2n) { animation-delay: 0.18s; }
+    .demo-bars i:nth-child(3n) { animation-delay: 0.36s; }
+    .demo-bars i:nth-child(5n) { animation-delay: 0.52s; }
+
+    .demo-bubble-zone {
+      position: relative;
+      height: 82px;
+      border-radius: 14px;
+      border: 1px dashed rgba(255, 255, 255, 0.2);
+      padding: 8px;
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .demo-bubble {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--rainbow);
+      padding: 2px;
+      box-shadow: 0 0 18px rgba(236, 72, 153, 0.6);
+      animation: bubbleOrbit 5s ease-in-out infinite;
+    }
+
+    .demo-bubble-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #0b0d14;
+      display: grid;
+      place-items: center;
+      font-size: 0.8rem;
+    }
+
+    /* Content Cards */
+    .play-card {
+      background: var(--surface-glass);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .whats-new-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .badge-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text);
+    }
+
+    .badge-chip.accent {
+      background: rgba(34, 197, 94, 0.14);
+      border-color: rgba(34, 197, 94, 0.4);
+      color: #86efac;
     }
 
     .changelog-box {
       white-space: pre-line;
-      color: #e2e8f0;
-      font-size: 0.95rem;
-      background: rgba(0, 0, 0, 0.26);
-      border: 1px solid rgba(255, 255, 255, 0.09);
+      font-size: 0.92rem;
+      color: #dbe3f3;
+      background: rgba(8, 10, 16, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.08);
       border-radius: 16px;
       padding: 14px 16px;
+      line-height: 1.6;
     }
 
-    .screenshots {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-    }
-
-    @media (max-width: 720px) {
-      .screenshots {
-        display: flex;
-        overflow-x: auto;
-        scroll-snap-type: x mandatory;
-        padding-bottom: 6px;
-      }
-      .shot-card {
-        flex: 0 0 72%;
-        scroll-snap-align: center;
-      }
-      .cta-box {
-        width: 100%;
-        flex: 1 1 100%;
-      }
-    }
-
-    .shot-card {
-      position: relative;
-      border-radius: 20px;
-      overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(0, 0, 0, 0.35);
-      cursor: zoom-in;
-      transition: transform 0.2s ease;
-    }
-
-    .shot-card:hover {
-      transform: translateY(-4px);
-    }
-
-    .shot-card img {
-      width: 100%;
-      aspect-ratio: 9 / 16;
-      object-fit: cover;
-      display: block;
-    }
-
-    .shot-caption {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      padding: 28px 12px 10px;
-      background: linear-gradient(transparent, rgba(4, 8, 18, 0.92));
-      font-size: 0.84rem;
-      font-weight: 600;
-      color: #f8fafc;
-    }
-
-    .feature-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px;
-      margin-top: 12px;
-    }
-
-    .feature-item {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 16px;
-      padding: 14px;
-    }
-
-    .feature-item h3 {
-      font-size: 0.96rem;
-      color: var(--primary);
-      margin-bottom: 4px;
-    }
-
-    .feature-item p {
-      font-size: 0.86rem;
-      color: var(--muted);
-    }
-
-    .steps {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px;
-    }
-
-    .step {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 16px;
-      padding: 14px;
-      font-size: 0.9rem;
-      color: #cbd5e1;
-    }
-
-    .step strong {
-      display: block;
-      color: #fff;
-      margin-bottom: 4px;
-    }
-
-    .footer {
-      text-align: center;
-      color: var(--muted);
-      font-size: 0.86rem;
+    /* Colorful Play Store Tag Pills */
+    .tag-cloud {
       display: flex;
-      flex-direction: column;
+      flex-wrap: wrap;
       gap: 8px;
+      margin: 14px 0 16px;
+    }
+
+    .tag-pill {
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: #e2e8f0;
+      transition: transform 0.18s ease;
+    }
+
+    .tag-pill:hover { transform: translateY(-2px); }
+    .tag-pill.c1 { border-color: rgba(6, 182, 212, 0.45); color: #67e8f9; background: rgba(6, 182, 212, 0.12); }
+    .tag-pill.c2 { border-color: rgba(236, 72, 153, 0.45); color: #f9a8d4; background: rgba(236, 72, 153, 0.12); }
+    .tag-pill.c3 { border-color: rgba(139, 92, 246, 0.45); color: #c4b5fd; background: rgba(139, 92, 246, 0.12); }
+    .tag-pill.c4 { border-color: rgba(34, 197, 94, 0.45); color: #86efac; background: rgba(34, 197, 94, 0.12); }
+    .tag-pill.c5 { border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; background: rgba(245, 158, 11, 0.12); }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+    }
+
+    .feat-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 18px;
+      padding: 14px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .feat-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(168, 199, 250, 0.35);
+    }
+
+    .feat-ico {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-size: 1.1rem;
+      flex-shrink: 0;
+    }
+
+    .feat-card h3 {
+      font-size: 0.93rem;
+      font-weight: 700;
+      margin-bottom: 3px;
+      color: #fff;
+    }
+
+    .feat-card p {
+      font-size: 0.8rem;
+      color: var(--text-dim);
+      line-height: 1.45;
+    }
+
+    /* Data Safety & Install Guide */
+    .safety-box {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+
+    .safety-item {
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 16px;
+      padding: 14px;
+      font-size: 0.84rem;
+      color: var(--text-dim);
+    }
+
+    .safety-item strong {
+      display: block;
+      color: #f8fafc;
+      margin-bottom: 4px;
+      font-size: 0.9rem;
+    }
+
+    /* Play Store Ratings Summary */
+    .ratings-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 22px;
       align-items: center;
     }
 
-    .social-links {
+    .big-score {
+      min-width: 110px;
+    }
+
+    .big-score .num {
+      font-size: 3rem;
+      font-weight: 800;
+      line-height: 1;
+      background: linear-gradient(135deg, #a8c7fa, #f9a8d4);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .stars {
+      color: #a8c7fa;
+      font-size: 0.92rem;
+      margin-top: 6px;
+      letter-spacing: 2px;
+    }
+
+    .bar-list {
+      flex: 1;
+      min-width: 210px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .bar-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    .bar-track {
+      flex: 1;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #8ab4f8, #06b6d4);
+    }
+
+    .contact-pills {
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
-      justify-content: center;
+      margin-top: 16px;
     }
 
-    .social-links a {
-      color: var(--primary);
+    .contact-pills a {
       text-decoration: none;
-      padding: 6px 12px;
+      padding: 8px 14px;
       border-radius: 999px;
-      background: rgba(56, 189, 248, 0.1);
-      border: 1px solid rgba(56, 189, 248, 0.28);
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #dbeafe;
+      background: rgba(168, 199, 250, 0.12);
+      border: 1px solid rgba(168, 199, 250, 0.28);
+    }
+
+    /* Play Store Bottom Navigation Bar */
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 70;
+      background: rgba(20, 22, 29, 0.92);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+    }
+
+    .bottom-nav-inner {
+      max-width: 560px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+
+    .bnav-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      text-decoration: none;
+      color: var(--text-dim);
+      font-size: 0.72rem;
       font-weight: 600;
+      padding: 4px 2px;
+      border-radius: 14px;
+      transition: color 0.18s ease;
+    }
+
+    .bnav-pill {
+      padding: 4px 16px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .bnav-item.active {
+      color: #dbeafe;
+    }
+
+    .bnav-item.active .bnav-pill {
+      background: rgba(168, 199, 250, 0.22);
+      color: #a8c7fa;
+      transform: scale(1.04);
+    }
+
+    /* Toast & Lightbox */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 84px;
+      transform: translateX(-50%) translateY(20px);
+      background: #1f2937;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(168, 199, 250, 0.4);
       font-size: 0.84rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      z-index: 120;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
     }
 
     .lightbox {
       position: fixed;
       inset: 0;
-      background: rgba(3, 6, 14, 0.92);
+      background: rgba(5, 7, 13, 0.94);
       display: none;
       align-items: center;
       justify-content: center;
       padding: 20px;
-      z-index: 999;
+      z-index: 200;
       cursor: zoom-out;
     }
 
@@ -333,138 +1058,292 @@
     }
 
     .lightbox img {
-      max-height: 90vh;
+      max-height: 88vh;
       max-width: 92vw;
-      border-radius: 20px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
   </style>
 </head>
 <body>
-  <main class="container">
-    <!-- Hero / Download Card -->
-    <section class="glass hero">
-      <div class="hero-left">
-        <img src="./assets/app-icon.jpg" alt="Shujal Music Player Icon" class="app-icon" />
-        <div class="title-wrap">
-          <h1>Shujal Music Player</h1>
-          <div class="dev-tag">by Shubham Kumar • Official Android Release</div>
-          <div class="pill-row">
-            <span class="pill live" id="version-badge">Latest v1.0</span>
-            <span class="pill" id="size-badge">~30 MB APK</span>
-            <span class="pill">Android 7.0+</span>
-            <span class="pill" id="date-badge">Updated Recently</span>
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="aurora-blob aurora-1"></div>
+    <div class="aurora-blob aurora-2"></div>
+    <div class="aurora-blob aurora-3"></div>
+  </div>
+
+  <!-- Play Store Top Bar -->
+  <header class="topbar">
+    <div class="topbar-rainbow"></div>
+    <div class="topbar-inner">
+      <a class="brand-mini" href="#store-top">
+        <span class="play-prism" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </span>
+        <span>Shujal App Store</span>
+      </a>
+      <div class="topbar-actions">
+        <span class="points-chip">
+          <span class="live-dot"></span>
+          <span id="version-badge">Latest v1.0</span>
+        </span>
+        <button class="icon-btn" id="bookmark-btn" type="button" aria-label="Save app" title="Save to favorites" onclick="toggleSaved()">
+          ♡
+        </button>
+        <button class="icon-btn" type="button" aria-label="Share app link" title="Share link" onclick="shareApp()">
+          ↗
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" id="store-top">
+    <!-- Hero Play Store Card -->
+    <section class="hero-card reveal">
+      <div class="hero-top">
+        <div class="icon-frame">
+          <img src="./assets/app-icon.jpg" alt="Shujal Music Player Icon" class="app-icon" />
+        </div>
+        <div class="hero-title-area">
+          <h1>Shujal Music Player — Audio &amp; HD Video</h1>
+          <div class="dev-row">
+            <a class="dev-name" href="#developer-card">Shubham Kumar</a>
+            <span class="verified-pill">✓ Official Build</span>
+          </div>
+          <div class="sub-meta">
+            <span>Contains ads • Free Updates</span>
+            <span>•</span>
+            <span class="eq-mini" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+            <span>Dynamic Island Ready</span>
           </div>
         </div>
       </div>
 
-      <div class="cta-box">
-        <a id="download-btn" class="btn-primary" href="../APK/Shujal_Music_Player.apk" download="Shujal_Music_Player.apk">
-          ⬇ Download Latest APK
+      <!-- Play Store 3-Column Metrics -->
+      <div class="metrics-strip">
+        <div class="metric-cell">
+          <span class="metric-val">4.9 ★</span>
+          <span class="metric-sub" id="build-badge">Build #1</span>
+        </div>
+        <div class="metric-cell">
+          <span class="age-box">3+</span>
+          <span class="metric-sub">Android 7.0+</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-val" id="size-badge">⬇ ~30 MB</span>
+          <span class="metric-sub" id="date-badge">Direct APK</span>
+        </div>
+      </div>
+
+      <!-- Play Store Install Button -->
+      <div class="cta-stack">
+        <a id="download-btn" class="install-btn" href="../APK/Shujal_Music_Player.apk" download="Shujal_Music_Player.apk" onclick="animateInstall()">
+          <span>⬇</span>
+          <span id="install-label">Install Latest APK</span>
         </a>
-        <a id="releases-btn" class="btn-secondary" href="#" target="_blank" rel="noopener">
-          View All Releases on GitHub
-        </a>
+
+        <div class="install-progress" id="install-progress">
+          <div class="install-progress-bar" id="install-bar"></div>
+        </div>
+        <div class="install-status-text" id="install-status" style="display:none;"></div>
+
+        <div class="secondary-actions">
+          <a id="releases-btn" class="btn-outline" href="#" target="_blank" rel="noopener">
+            📦 All GitHub Releases
+          </a>
+          <button class="btn-outline" type="button" onclick="shareApp()">
+            🔗 Share Download Link
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Play Store Horizontal Preview Strip -->
+    <section id="previews" class="reveal reveal-d1">
+      <div class="section-head">
+        <h2>Screenshots &amp; Live Features</h2>
+        <span style="font-size: 0.78rem; color: var(--text-dim);">Swipe or tap to zoom</span>
+      </div>
+      <div class="promo-strip">
+        <div class="promo-card" onclick="openLightbox('./assets/screenshot_1_player.jpg')">
+          <div class="promo-banner banner-cyan">Glassmorphic Player</div>
+          <div class="promo-img-wrap">
+            <img src="./assets/screenshot_1_player.jpg" alt="Glassmorphism Music Player Screen" loading="lazy" />
+          </div>
+        </div>
+
+        <div class="promo-card" onclick="openLightbox('./assets/screenshot_2_island.jpg')">
+          <div class="promo-banner banner-pink">Dynamic Island &amp; Ring</div>
+          <div class="promo-img-wrap">
+            <img src="./assets/screenshot_2_island.jpg" alt="Dynamic Island and Camera Ring Light" loading="lazy" />
+          </div>
+        </div>
+
+        <div class="promo-card" onclick="openLightbox('./assets/screenshot_3_eq.jpg')">
+          <div class="promo-banner banner-teal">5-Band Neon Equalizer</div>
+          <div class="promo-img-wrap">
+            <img src="./assets/screenshot_3_eq.jpg" alt="5-Band Equalizer and Bass Boost" loading="lazy" />
+          </div>
+        </div>
+
+        <div class="promo-card" onclick="showToast('Dynamic Island automatically minimizes to a movable corner circle!')">
+          <div class="promo-banner banner-amber">Corner Circle &amp; EQ</div>
+          <div class="promo-img-wrap">
+            <div class="live-demo-stage">
+              <div class="demo-island">
+                <div class="demo-disc"></div>
+                <span style="font-size:0.7rem; font-weight:700; color:#fff;">Now Playing</span>
+                <span style="font-size:0.75rem; color:#67e8f9;">❚❚</span>
+              </div>
+              <div class="demo-bars" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+              <div class="demo-bubble-zone">
+                <div style="font-size:0.66rem; color:#cbd5e1; margin-bottom:4px; font-weight:700;">Movable Bubble ⭕</div>
+                <div class="demo-bubble"><div class="demo-bubble-inner">🎵</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- What's New -->
-    <section class="glass">
-      <div class="section-title">
-        <span id="release-title">What's New in This Update</span>
-        <span class="pill" id="build-badge">Build #1</span>
+    <section id="whats-new" class="play-card reveal reveal-d2">
+      <div class="section-head">
+        <h2 id="release-title">What's new</h2>
+        <a class="arrow-circle" href="#install-guide" aria-label="Jump to install guide">→</a>
+      </div>
+      <div class="whats-new-meta">
+        <span class="badge-chip accent" id="notes-version-chip">Fresh Update Available</span>
+        <span class="badge-chip">Light Mode Default</span>
+        <span class="badge-chip">Zero Data Loss</span>
       </div>
       <div class="changelog-box" id="changelog-text">Loading latest release notes...</div>
     </section>
 
-    <!-- App Screenshots -->
-    <section class="glass">
-      <div class="section-title">
-        <span>App Preview & Screenshots</span>
-        <span style="font-size: 0.82rem; color: var(--muted);">Tap to zoom</span>
+    <!-- About This App -->
+    <section id="about-app" class="play-card reveal reveal-d3">
+      <div class="section-head">
+        <h2>About this app</h2>
+        <span class="arrow-circle">✨</span>
       </div>
-      <div class="screenshots">
-        <div class="shot-card" onclick="openLightbox(this.querySelector('img').src)">
-          <img src="./assets/screenshot_1_player.jpg" alt="Glassmorphism Now Playing Screen" loading="lazy" />
-          <div class="shot-caption">Glassmorphic Player & Live Visualizer</div>
-        </div>
-        <div class="shot-card" onclick="openLightbox(this.querySelector('img').src)">
-          <img src="./assets/screenshot_2_island.jpg" alt="Dynamic Island and Camera Ring Light" loading="lazy" />
-          <div class="shot-caption">Dynamic Island & Camera Ring Light</div>
-        </div>
-        <div class="shot-card" onclick="openLightbox(this.querySelector('img').src)">
-          <img src="./assets/screenshot_3_eq.jpg" alt="5-Band Equalizer and Bass Boost" loading="lazy" />
-          <div class="shot-caption">5-Band Equalizer, Bass Boost & 3D Surround</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- About & Features -->
-    <section class="glass">
-      <div class="section-title"><span>About Shujal Music Player</span></div>
-      <p style="color: #cbd5e1; font-size: 0.95rem;">
-        Shujal Music Player ek all-in-one offline aur online Android Music + HD Video Player hai jisme premium glassmorphism design, real-time 24-band audio visualizer, Genius.com direct lyrics, 5-Band Hardware Equalizer + Bass Boost, aur iOS-style Dynamic Island + Camera Ring Light gestures milte hain.
+      <p style="font-size: 0.92rem; color: #cbd5e1;">
+        Shujal Music Player is your colorful all-in-one Android offline &amp; online Music + HD Video player — featuring default glassmorphic Light Mode, auto-minimizing Dynamic Island with a draggable corner circle bubble, glowing Camera Ring Light gestures, Genius.com lyrics, and a 5-band Equalizer with Bass Boost.
       </p>
-      <div class="feature-grid">
-        <div class="feature-item">
-          <h3>Glassmorphic Player & Live Visualizer</h3>
-          <p>Spinning circular vinyl art, real-time 24-band PCM frequency visualizer, crossfade, gapless playback & sleep timer.</p>
+
+      <div class="tag-cloud">
+        <span class="tag-pill c1">#1 Music &amp; Audio</span>
+        <span class="tag-pill c2">Dynamic Island</span>
+        <span class="tag-pill c3">Movable Circle ⭕</span>
+        <span class="tag-pill c4">5-Band Equalizer</span>
+        <span class="tag-pill c5">HD Video + Lyrics</span>
+      </div>
+
+      <div class="features-grid">
+        <div class="feat-card">
+          <div class="feat-ico" style="background: rgba(6, 182, 212, 0.16); color: #67e8f9;">💿</div>
+          <div>
+            <h3>Compact Vinyl &amp; Visualizer</h3>
+            <p>Spinning artwork disc, live 24-band spectrum bars, crossfade &amp; sleep timer.</p>
+          </div>
         </div>
-        <div class="feature-item">
-          <h3>Dynamic Island & Camera Ring Light</h3>
-          <p>7 stylish floating capsules + front-camera glowing ring light with customizable tap & 4-way swipe actions.</p>
+        <div class="feat-card">
+          <div class="feat-ico" style="background: rgba(236, 72, 153, 0.16); color: #f9a8d4;">⭕</div>
+          <div>
+            <h3>Dynamic Island &amp; Corner Bubble</h3>
+            <p>Auto-shrinks into a movable floating circle — tap anytime to pop up player controls.</p>
+          </div>
         </div>
-        <div class="feature-item">
-          <h3>Genius.com & Synced LRC Lyrics</h3>
-          <p>Current song ke hisab se direct Genius.com lyrics + auto-scroll timed LRC lyrics & offline editor.</p>
+        <div class="feat-card">
+          <div class="feat-ico" style="background: rgba(139, 92, 246, 0.16); color: #c4b5fd;">🎚️</div>
+          <div>
+            <h3>5-Band EQ &amp; Bass Boost</h3>
+            <p>Bollywood, Pop, Rock, Bass Boost presets plus 3D Surround Virtualizer.</p>
+          </div>
         </div>
-        <div class="feature-item">
-          <h3>5-Band Equalizer & Bass Boost</h3>
-          <p>10 audio presets (Bollywood, Bass Boost, Pop, Rock, Dance) + Bass Boost & 3D Surround Virtualizer.</p>
-        </div>
-        <div class="feature-item">
-          <h3>Offline & Online HD Video Player</h3>
-          <p>Auto device video scanner, YouTube India video search, gesture brightness/volume, PiP & .SRT/.VTT subtitles.</p>
-        </div>
-        <div class="feature-item">
-          <h3>Auto-Update Ready</h3>
-          <p>Jab bhi naya update aata hai, app ke andar direct notification popup milta hai — bina data khoye 1-tap update.</p>
+        <div class="feat-card">
+          <div class="feat-ico" style="background: rgba(34, 197, 94, 0.16); color: #86efac;">🎬</div>
+          <div>
+            <h3>Offline &amp; Online HD Video</h3>
+            <p>Auto local video scan, YouTube India search, PiP, gesture volume/brightness &amp; subtitles.</p>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Install / Update Guide -->
-    <section class="glass">
-      <div class="section-title"><span>Easy Update / Install Guide</span></div>
-      <div class="steps">
-        <div class="step">
-          <strong>1. Download APK</strong>
-          Upar diye gaye "Download Latest APK" button par tap karein aur file download hone dein.
+    <!-- Ratings & Developer Card -->
+    <section id="developer-card" class="play-card reveal reveal-d4">
+      <div class="section-head">
+        <h2>Ratings &amp; Easy Install</h2>
+        <span class="arrow-circle">🛡️</span>
+      </div>
+
+      <div class="ratings-row">
+        <div class="big-score">
+          <div class="num">4.9</div>
+          <div class="stars">★★★★★</div>
+          <div style="font-size:0.75rem; color: var(--text-dim); margin-top: 3px;">Verified APK Build</div>
         </div>
-        <div class="step">
-          <strong>2. Allow Unknown Apps (First Time Only)</strong>
-          APK open karein — agar phone permission maange to Browser ke liye "Allow from this source" ON karein.
+        <div class="bar-list">
+          <div class="bar-item"><span>5</span><div class="bar-track"><div class="bar-fill" style="width:92%;"></div></div></div>
+          <div class="bar-item"><span>4</span><div class="bar-track"><div class="bar-fill" style="width:7%;"></div></div></div>
+          <div class="bar-item"><span>3</span><div class="bar-track"><div class="bar-fill" style="width:1%;"></div></div></div>
+          <div class="bar-item"><span>2</span><div class="bar-track"><div class="bar-fill" style="width:0%;"></div></div></div>
+          <div class="bar-item"><span>1</span><div class="bar-track"><div class="bar-fill" style="width:0%;"></div></div></div>
         </div>
-        <div class="step">
-          <strong>3. Tap Install / Update</strong>
-          Purana app delete karne ki zaroorat nahi hai — seedha "Update" tap karein, aapki playlists aur settings safe rahengi!
+      </div>
+
+      <div id="install-guide" class="safety-box" style="margin-top: 18px;">
+        <div class="safety-item">
+          <strong>1. Tap "Install Latest APK"</strong>
+          Browser will directly download the newest signed Shujal_Music_Player.apk.
         </div>
+        <div class="safety-item">
+          <strong>2. Allow Browser Install (Once)</strong>
+          If Android asks, toggle ON "Allow from this source" for your browser.
+        </div>
+        <div class="safety-item">
+          <strong>3. Tap Update — Keep Data</strong>
+          No need to uninstall the old version! All songs, favorites &amp; settings stay safe.
+        </div>
+      </div>
+
+      <div class="contact-pills">
+        <a href="https://wa.me/916260273863" target="_blank" rel="noopener">💬 WhatsApp Support</a>
+        <a href="mailto:kumaruikeshubham@gmail.com">✉️ Email Developer</a>
+        <a href="https://instagram.com/msrshubham_k" target="_blank" rel="noopener">📸 @msrshubham_k</a>
       </div>
     </section>
-
-    <!-- Footer -->
-    <footer class="footer">
-      <div>Developed with care by <strong>Shubham Kumar</strong> • Shujal Music Player</div>
-      <div class="social-links">
-        <a href="https://wa.me/916260273863" target="_blank" rel="noopener">WhatsApp</a>
-        <a href="mailto:kumaruikeshubham@gmail.com">Email Support</a>
-        <a href="https://instagram.com/msrshubham_k" target="_blank" rel="noopener">Instagram @msrshubham_k</a>
-      </div>
-    </footer>
   </main>
 
+  <!-- Play Store Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="Portal Navigation">
+    <div class="bottom-nav-inner">
+      <a class="bnav-item active" href="#store-top" onclick="setActiveNav(this)">
+        <span class="bnav-pill">🏠</span>
+        <span>Store</span>
+      </a>
+      <a class="bnav-item" href="#previews" onclick="setActiveNav(this)">
+        <span class="bnav-pill">🖼️</span>
+        <span>Previews</span>
+      </a>
+      <a class="bnav-item" href="#whats-new" onclick="setActiveNav(this)">
+        <span class="bnav-pill">✨</span>
+        <span>Updates</span>
+      </a>
+      <a class="bnav-item" href="#install-guide" onclick="setActiveNav(this)">
+        <span class="bnav-pill">⬇️</span>
+        <span>Install</span>
+      </a>
+    </div>
+  </nav>
+
+  <div class="toast" id="toast">Link copied!</div>
+
   <div class="lightbox" id="lightbox" onclick="closeLightbox()">
-    <img id="lightbox-img" src="" alt="Screenshot zoom" />
+    <img id="lightbox-img" src="" alt="Screenshot preview" />
   </div>
 
   <script>
@@ -472,13 +1351,72 @@
       document.getElementById('lightbox-img').src = src;
       document.getElementById('lightbox').classList.add('open');
     }
+
     function closeLightbox() {
       document.getElementById('lightbox').classList.remove('open');
     }
-    function formatBytes(bytes) {
-      if (!bytes || bytes <= 0) return '~30 MB APK';
-      return (bytes / (1024 * 1024)).toFixed(1) + ' MB APK';
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
     }
+
+    function toggleSaved() {
+      const btn = document.getElementById('bookmark-btn');
+      const saved = btn.classList.toggle('saved');
+      btn.textContent = saved ? '♥' : '♡';
+      showToast(saved ? 'Added Shujal Music Player to favorites!' : 'Removed from favorites');
+    }
+
+    function setActiveNav(el) {
+      document.querySelectorAll('.bnav-item').forEach(item => item.classList.remove('active'));
+      el.classList.add('active');
+    }
+
+    async function shareApp() {
+      const url = window.location.href;
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: 'Shujal Music Player',
+            text: 'Download the latest Shujal Music Player APK with Dynamic Island & 5-Band EQ!',
+            url
+          });
+          return;
+        } catch (e) {}
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('Download link copied to clipboard!');
+      } catch (e) {
+        showToast('Share URL: ' + url);
+      }
+    }
+
+    function animateInstall() {
+      const wrap = document.getElementById('install-progress');
+      const bar = document.getElementById('install-bar');
+      const status = document.getElementById('install-status');
+      const label = document.getElementById('install-label');
+
+      wrap.classList.add('active');
+      status.style.display = 'block';
+      status.textContent = 'Starting APK download...';
+      label.textContent = 'Downloading APK...';
+      bar.style.width = '28%';
+
+      setTimeout(() => { bar.style.width = '72%'; status.textContent = 'Check your browser downloads bar to tap & install.'; }, 450);
+      setTimeout(() => { bar.style.width = '100%'; label.textContent = 'Install Latest APK'; }, 1400);
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return '⬇ ~30 MB';
+      return '⬇ ' + (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
     function detectGitHubRepo() {
       const host = window.location.hostname || '';
       const pathParts = (window.location.pathname || '').split('/').filter(Boolean);
@@ -497,7 +1435,7 @@
         releasesBtn.href = 'https://github.com/' + repoSlug + '/releases';
         downloadBtn.href = 'https://github.com/' + repoSlug + '/releases/latest/download/Shujal_Music_Player.apk';
       } else {
-        releasesBtn.style.display = 'none';
+        releasesBtn.href = 'https://github.com/mistershubhamkumar/shujal-music-player/releases';
       }
 
       try {
@@ -506,6 +1444,7 @@
           const data = await resp.json();
           if (data.versionName) {
             document.getElementById('version-badge').textContent = 'Latest v' + data.versionName;
+            document.getElementById('notes-version-chip').textContent = 'Version v' + data.versionName;
           }
           if (data.versionCode) {
             document.getElementById('build-badge').textContent = 'Build #' + data.versionCode;
@@ -517,7 +1456,7 @@
             document.getElementById('date-badge').textContent = 'Updated ' + String(data.publishedAt).slice(0, 10);
           }
           if (data.releaseTitle) {
-            document.getElementById('release-title').textContent = data.releaseTitle;
+            document.getElementById('release-title').textContent = "What's new • " + data.releaseTitle;
           }
           if (data.changelog) {
             document.getElementById('changelog-text').textContent = data.changelog;
@@ -538,7 +1477,7 @@
             const rel = await gh.json();
             const apk = (rel.assets || []).find(a => a.name && a.name.endsWith('.apk'));
             document.getElementById('version-badge').textContent = 'Latest ' + (rel.tag_name || 'v1.0');
-            document.getElementById('release-title').textContent = rel.name || 'Latest Release';
+            document.getElementById('release-title').textContent = rel.name || "What's new";
             document.getElementById('changelog-text').textContent = rel.body || 'Bug fixes and performance improvements.';
             if (rel.published_at) {
               document.getElementById('date-badge').textContent = 'Updated ' + rel.published_at.slice(0, 10);
