@@ -68,10 +68,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.model.LyricsData
 import com.example.model.LyricsSourceMode
 import com.example.model.RepeatModeState
@@ -111,6 +113,7 @@ fun NowPlayingScreen(
     onPickLrcFile: (Track) -> Unit,
     onSaveManualLyrics: (Track, String) -> Unit,
     isPro: Boolean = false,
+    customBackgroundUri: String = "",
     onRequestPro: (String) -> Unit = {}
 ) {
     val track = snapshot.currentTrack ?: return
@@ -157,11 +160,25 @@ fun NowPlayingScreen(
                 } else Modifier
             )
     ) {
-        // Blurred dynamic album art frosted backdrop
-        FrostedArtworkBackdrop(
-            artworkUri = track.artworkUri,
-            isRadio = track.isRadio
-        )
+        if (isPro && customBackgroundUri.isNotBlank()) {
+            AsyncImage(
+                model = customBackgroundUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.56f))
+            )
+        } else {
+            // Blurred dynamic album art frosted backdrop
+            FrostedArtworkBackdrop(
+                artworkUri = track.artworkUri,
+                isRadio = track.isRadio
+            )
+        }
 
         Column(
             modifier = Modifier

@@ -26,7 +26,7 @@ data class UserPreferences(
     val appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.LIGHT,
     val customAccentArgb: Long? = null,
     val onboardingPermissionsDone: Boolean = false,
-    val dynamicIslandOverlayEnabled: Boolean = true,
+    val dynamicIslandOverlayEnabled: Boolean = false,
     val dynamicIslandInAppEnabled: Boolean = true,
     val dynamicIslandStyle: DynamicIslandStyle = DynamicIslandStyle.CLASSIC_PILL,
     val dynamicIslandAlwaysExtended: Boolean = false,
@@ -45,13 +45,13 @@ data class UserPreferences(
     val stereoBalance: Float = 0f,
     val playbackSpeed: Float = 1f,
     val playbackPitch: Float = 1f,
-    val gaplessEnabled: Boolean = true,
-    val crossfadeSeconds: Int = 3,
-    val volumeNormalization: Boolean = true,
+    val gaplessEnabled: Boolean = false,
+    val crossfadeSeconds: Int = 0,
+    val volumeNormalization: Boolean = false,
     val fadeOnPlayPause: Boolean = true,
     val eqEnabled: Boolean = false,
     val eqPreset: EqPreset = EqPreset.FLAT,
-    val eqBandsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    val eqBandsDb: List<Float> = List(10) { 0f },
     val bassBoostStrength: Int = 0,
     val virtualizerStrength: Int = 0,
     val gesturesEnabled: Boolean = true,
@@ -65,7 +65,10 @@ data class UserPreferences(
     val proLastClockMs: Long = 0L,
     val shakeToSkipEnabled: Boolean = false,
     val privateVaultPinHash: String = "",
-    val customPlaylistCoversJson: String = "{}"
+    val customPlaylistCoversJson: String = "{}",
+    val customPlayerBackgroundUri: String = "",
+    val sleepTimerPresetMinutes: Int = 0,
+    val customAppIconId: String = "default"
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -116,6 +119,9 @@ class PreferencesRepository(private val context: Context) {
         val SHAKE_TO_SKIP = booleanPreferencesKey("shake_to_skip_enabled")
         val PRIVATE_VAULT_PIN_HASH = stringPreferencesKey("private_vault_pin_hash")
         val CUSTOM_PLAYLIST_COVERS = stringPreferencesKey("custom_playlist_covers_json")
+        val CUSTOM_PLAYER_BG_URI = stringPreferencesKey("custom_player_bg_uri")
+        val SLEEP_TIMER_PRESET_MIN = intPreferencesKey("sleep_timer_preset_min")
+        val CUSTOM_APP_ICON_ID = stringPreferencesKey("custom_app_icon_id")
     }
 
     private fun parseAction(raw: String?, fallback: RingLightAction): RingLightAction =
@@ -130,7 +136,7 @@ class PreferencesRepository(private val context: Context) {
                 .getOrDefault(ThemeAppearanceMode.LIGHT),
             customAccentArgb = if (hasCustomAccent) prefs[Keys.CUSTOM_ACCENT] else null,
             onboardingPermissionsDone = prefs[Keys.ONBOARDING_PERMS_DONE] ?: false,
-            dynamicIslandOverlayEnabled = prefs[Keys.ISLAND_OVERLAY] ?: true,
+            dynamicIslandOverlayEnabled = prefs[Keys.ISLAND_OVERLAY] ?: false,
             dynamicIslandInAppEnabled = prefs[Keys.ISLAND_IN_APP] ?: true,
             dynamicIslandStyle = runCatching {
                 DynamicIslandStyle.valueOf(prefs[Keys.ISLAND_STYLE] ?: DynamicIslandStyle.CLASSIC_PILL.name)
@@ -153,19 +159,31 @@ class PreferencesRepository(private val context: Context) {
             stereoBalance = prefs[Keys.STEREO_BALANCE] ?: 0f,
             playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1f,
             playbackPitch = prefs[Keys.PLAYBACK_PITCH] ?: 1f,
-            gaplessEnabled = prefs[Keys.GAPLESS] ?: true,
-            crossfadeSeconds = prefs[Keys.CROSSFADE] ?: 3,
-            volumeNormalization = prefs[Keys.NORMALIZATION] ?: true,
+            gaplessEnabled = prefs[Keys.GAPLESS] ?: false,
+            crossfadeSeconds = prefs[Keys.CROSSFADE] ?: 0,
+            volumeNormalization = prefs[Keys.NORMALIZATION] ?: false,
             fadeOnPlayPause = prefs[Keys.FADE_ON_PLAY_PAUSE] ?: true,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
             eqPreset = runCatching {
                 EqPreset.valueOf(prefs[Keys.EQ_PRESET] ?: EqPreset.FLAT.name)
             }.getOrDefault(EqPreset.FLAT),
-            eqBandsDb = prefs[Keys.EQ_BANDS_CSV]
-                ?.split(",")
-                ?.mapNotNull { it.toFloatOrNull()?.coerceIn(-12f, 12f) }
-                ?.takeIf { it.size == 5 }
-                ?: listOf(0f, 0f, 0f, 0f, 0f),
+            eqBandsDb = run {
+                val parsed = prefs[Keys.EQ_BANDS_CSV]
+                    ?.split(",")
+                    ?.mapNotNull { it.toFloatOrNull()?.coerceIn(-12f, 12f) }
+                    .orEmpty()
+                when (parsed.size) {
+                    10 -> parsed
+                    5 -> listOf(
+                        parsed[0], parsed[0],
+                        parsed[1], parsed[1],
+                        parsed[2], parsed[2],
+                        parsed[3], parsed[3],
+                        parsed[4], parsed[4]
+                    )
+                    else -> List(10) { 0f }
+                }
+            },
             bassBoostStrength = (prefs[Keys.BASS_BOOST] ?: 0).coerceIn(0, 1000),
             virtualizerStrength = (prefs[Keys.VIRTUALIZER] ?: 0).coerceIn(0, 1000),
             gesturesEnabled = prefs[Keys.GESTURES] ?: true,
@@ -181,7 +199,10 @@ class PreferencesRepository(private val context: Context) {
             proLastClockMs = prefs[Keys.PRO_LAST_CLOCK_MS] ?: 0L,
             shakeToSkipEnabled = prefs[Keys.SHAKE_TO_SKIP] ?: false,
             privateVaultPinHash = prefs[Keys.PRIVATE_VAULT_PIN_HASH] ?: "",
-            customPlaylistCoversJson = prefs[Keys.CUSTOM_PLAYLIST_COVERS] ?: "{}"
+            customPlaylistCoversJson = prefs[Keys.CUSTOM_PLAYLIST_COVERS] ?: "{}",
+            customPlayerBackgroundUri = prefs[Keys.CUSTOM_PLAYER_BG_URI] ?: "",
+            sleepTimerPresetMinutes = prefs[Keys.SLEEP_TIMER_PRESET_MIN] ?: 0,
+            customAppIconId = prefs[Keys.CUSTOM_APP_ICON_ID] ?: "default"
         )
     }
 
@@ -296,7 +317,7 @@ class PreferencesRepository(private val context: Context) {
         context.musicDataStore.edit { prefs ->
             enabled?.let { prefs[Keys.EQ_ENABLED] = it }
             preset?.let { prefs[Keys.EQ_PRESET] = it.name }
-            bandsDb?.takeIf { it.size == 5 }?.let { list ->
+            bandsDb?.takeIf { it.size == 10 }?.let { list ->
                 prefs[Keys.EQ_BANDS_CSV] = list.joinToString(",") { "%.1f".format(it.coerceIn(-12f, 12f)) }
             }
             bassBoostStrength?.let { prefs[Keys.BASS_BOOST] = it.coerceIn(0, 1000) }
@@ -366,5 +387,17 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setCustomPlaylistCoversJson(json: String) {
         context.musicDataStore.edit { it[Keys.CUSTOM_PLAYLIST_COVERS] = json }
+    }
+
+    suspend fun setCustomPlayerBackgroundUri(uri: String) {
+        context.musicDataStore.edit { it[Keys.CUSTOM_PLAYER_BG_URI] = uri }
+    }
+
+    suspend fun setSleepTimerPresetMinutes(minutes: Int) {
+        context.musicDataStore.edit { it[Keys.SLEEP_TIMER_PRESET_MIN] = minutes }
+    }
+
+    suspend fun setCustomAppIconId(iconId: String) {
+        context.musicDataStore.edit { it[Keys.CUSTOM_APP_ICON_ID] = iconId }
     }
 }

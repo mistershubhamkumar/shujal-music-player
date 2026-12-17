@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,11 +81,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.model.LyricsData
 import com.example.model.RepeatModeState
 import com.example.model.Track
@@ -124,6 +127,8 @@ fun HomePlayerScreen(
     onOpenLibrary: () -> Unit,
     onOpenSafFile: () -> Unit,
     isPro: Boolean = false,
+    customBackgroundUri: String = "",
+    activeSleepPresetMinutes: Int = 0,
     onRequestPro: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -156,7 +161,19 @@ fun HomePlayerScreen(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (track != null) {
+        if (isPro && customBackgroundUri.isNotBlank()) {
+            AsyncImage(
+                model = customBackgroundUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.56f))
+            )
+        } else if (track != null) {
             FrostedArtworkBackdrop(
                 artworkUri = track.artworkUri,
                 isRadio = track.isRadio
@@ -528,10 +545,10 @@ fun HomePlayerScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Crisp Uncrowded Transport Controls (Repeat, Prev, Play/Pause, Next, Shuffle)
+                // Uniform Circular Transport Controls (Repeat, Prev, Play/Pause, Next, Shuffle — all identical 48.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val repeatActive = snapshot.repeatMode != RepeatModeState.OFF
@@ -540,18 +557,17 @@ fun HomePlayerScreen(
                         RepeatModeState.ALL -> "Repeat All"
                         RepeatModeState.ONE -> "Repeat One"
                     }
-                    GlassCircleIconButton(
+                    SculptedCircleButton(
+                        sizeDp = 48,
                         onClick = onCycleRepeat,
-                        sizeDp = 48.dp,
-                        visualSizeDp = 38.dp,
                         isHighlighted = repeatActive,
-                        modifier = Modifier.testTag("home_repeat_button")
+                        testTag = "home_repeat_button"
                     ) {
                         Icon(
                             imageVector = if (snapshot.repeatMode == RepeatModeState.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                             contentDescription = repeatDesc,
                             tint = if (repeatActive) primary else muted,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
@@ -564,7 +580,7 @@ fun HomePlayerScreen(
                     }
 
                     SculptedCircleButton(
-                        sizeDp = 56,
+                        sizeDp = 48,
                         onClick = onPlayPause,
                         isAccent = true,
                         testTag = "home_play_pause_button"
@@ -573,7 +589,7 @@ fun HomePlayerScreen(
                             imageVector = if (snapshot.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (snapshot.isPlaying) "Pause" else "Play",
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
 
@@ -585,18 +601,17 @@ fun HomePlayerScreen(
                         Icon(Icons.Rounded.FastForward, contentDescription = "Next", tint = onSurface, modifier = Modifier.size(22.dp))
                     }
 
-                    GlassCircleIconButton(
+                    SculptedCircleButton(
+                        sizeDp = 48,
                         onClick = onToggleShuffle,
-                        sizeDp = 48.dp,
-                        visualSizeDp = 38.dp,
                         isHighlighted = snapshot.shuffleEnabled,
-                        modifier = Modifier.testTag("home_shuffle_button")
+                        testTag = "home_shuffle_button"
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Shuffle,
                             contentDescription = if (snapshot.shuffleEnabled) "Shuffle On" else "Shuffle Off",
                             tint = if (snapshot.shuffleEnabled) primary else muted,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -650,15 +665,25 @@ fun HomePlayerScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(10, 15, 30, 45, 60).forEach { min ->
-                        Button(
-                            onClick = { onSetSleepTimer(min); showSleepDialog = false },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("$min minutes") }
+                        val isActive = snapshot.sleepTimerRemainingMs > 0L && activeSleepPresetMinutes == min
+                        if (isActive) {
+                            Button(
+                                onClick = { onSetSleepTimer(min); showSleepDialog = false },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("$min minutes (Active)") }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onSetSleepTimer(min); showSleepDialog = false },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("$min minutes") }
+                        }
                     }
                     OutlinedButton(
                         onClick = { onSetSleepTimer(-1); showSleepDialog = false },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("End of current track") }
+                    ) {
+                        Text(if (activeSleepPresetMinutes == -1) "End of current track (Active)" else "End of current track")
+                    }
                     TextButton(
                         onClick = { onSetSleepTimer(0); showSleepDialog = false },
                         modifier = Modifier.fillMaxWidth()
@@ -702,6 +727,7 @@ private fun SculptedCircleButton(
     sizeDp: Int,
     onClick: () -> Unit,
     isAccent: Boolean = false,
+    isHighlighted: Boolean = false,
     testTag: String,
     content: @Composable () -> Unit
 ) {
@@ -710,25 +736,25 @@ private fun SculptedCircleButton(
     val surface = MaterialTheme.colorScheme.surface
     Box(
         modifier = Modifier
-            .size(sizeDp.dp)
+            .requiredSize(sizeDp.dp)
             .shadow(
-                elevation = if (isAccent) 16.dp else 8.dp,
+                elevation = if (isAccent) 14.dp else 8.dp,
                 shape = CircleShape,
-                ambientColor = if (isAccent) primary.copy(alpha = 0.6f) else Color.Black.copy(alpha = 0.3f)
+                ambientColor = if (isAccent || isHighlighted) primary.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.3f)
             )
             .clip(CircleShape)
             .background(
-                if (isAccent) {
-                    Brush.linearGradient(listOf(primary, secondary))
-                } else {
-                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.18f), surface.copy(alpha = 0.32f)))
+                when {
+                    isAccent -> Brush.linearGradient(listOf(primary, secondary))
+                    isHighlighted -> Brush.linearGradient(listOf(primary.copy(alpha = 0.34f), surface.copy(alpha = 0.44f)))
+                    else -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.18f), surface.copy(alpha = 0.32f)))
                 }
             )
             .border(
-                width = if (isAccent) 1.5.dp else 1.dp,
+                width = if (isAccent || isHighlighted) 1.5.dp else 1.dp,
                 brush = Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = if (isAccent) 0.7f else 0.45f),
+                        if (isHighlighted && !isAccent) primary.copy(alpha = 0.72f) else Color.White.copy(alpha = if (isAccent) 0.7f else 0.45f),
                         Color.White.copy(alpha = 0.10f)
                     )
                 ),

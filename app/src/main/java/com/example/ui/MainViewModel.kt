@@ -3,6 +3,7 @@ package com.example.ui
 import android.Manifest
 import android.app.Application
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -16,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.ads.AdMobManager
 import com.example.data.local.AppDatabase
 import com.example.data.local.ExcludedFolderEntity
 import com.example.data.local.ListeningSessionEntity
@@ -31,6 +33,7 @@ import com.example.data.network.AppUpdateChecker
 import com.example.data.network.AppUpdateInfo
 import com.example.data.network.OnlineMusicRepository
 import com.example.data.network.OnlineVideoRepository
+import com.example.data.network.VideoDownloadOption
 import com.example.data.repository.MusicRepository
 import com.example.data.scanner.LocalMusicScanner
 import com.example.model.AlbumGroup
@@ -47,15 +50,14 @@ import com.example.model.RingLightTheme
 import com.example.model.SmartPlaylist
 import com.example.model.ThemeAppearanceMode
 import com.example.model.Track
-import com.example.model.TrackSourceType
 import com.example.model.VideoItem
-import com.example.ads.AdMobManager
 import com.example.player.MusicPlayerController
 import com.example.player.PlaybackSnapshot
 import com.example.player.PlaybackStateHolder
 import com.example.pro.ProEntitlement
 import com.example.pro.ProLicenseManager
 import com.example.pro.ProVerificationResult
+import com.example.ui.theme.ThemeCatalog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +66,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -75,6 +78,16 @@ sealed interface AsyncLoadState<out T> {
     data class Success<T>(val data: T) : AsyncLoadState<T>
     data class Error(val message: String) : AsyncLoadState<Nothing>
 }
+
+data class VideoDownloadUiState(
+    val video: VideoItem,
+    val isLoadingOptions: Boolean = true,
+    val options: List<VideoDownloadOption> = emptyList(),
+    val error: String? = null,
+    val isDownloading: Boolean = false,
+    val progress: Float = 0f,
+    val activeOptionLabel: String = ""
+)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -95,10 +108,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ProLicenseManager.computeDeviceRequestId(application, "")
     )
 
+    private val entitlementTicker = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(60_000L)
+        }
+    }
+
     val proEntitlement: StateFlow<ProEntitlement> = combine(
         preferences,
-        _deviceRequestId
-    ) { prefs, reqId ->
+        _deviceRequestId,
+        entitlementTicker
+    ) { prefs, reqId, nowMs ->
         val effectiveReqId = if (prefs.proDeviceSeed.isNotBlank()) {
             ProLicenseManager.computeDeviceRequestId(application, prefs.proDeviceSeed)
         } else {
@@ -107,6 +128,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ProLicenseManager.evaluateStoredEntitlement(
             storedCode = prefs.proUnlockCode,
             requestId = effectiveReqId,
+            nowMs = nowMs,
             lastSeenClockMs = prefs.proLastClockMs
         )
     }.stateIn(
@@ -274,6 +296,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeVideoIndex = MutableStateFlow(-1)
     val activeVideoIndex: StateFlow<Int> = _activeVideoIndex.asStateFlow()
 
+    private val _videoDownloadState = MutableStateFlow<VideoDownloadUiState?>(null)
+    val videoDownloadState: StateFlow<VideoDownloadUiState?> = _videoDownloadState.asStateFlow()
+
     val onlinePlaylists: List<Pair<String, String>> = listOf(
         "Hindi Romantic Hits" to "hindi romantic arijit",
         "Bollywood Lofi & Chill" to "bollywood lofi chill",
@@ -340,20 +365,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             proEntitlement.collect { entitlement ->
                 AdMobManager.isProUser = entitlement.isPro
+                PlaybackStateHolder.isProActive = entitlement.isPro
             }
         }
         viewModelScope.launch {
-            prefsRepo.preferencesFlow.collect { prefs ->
+            combine(prefsRepo.preferencesFlow, proEntitlement) { prefs, ent ->
+                prefs to ent.isPro
+            }.collect { (prefs, isPro) ->
                 PlaybackStateHolder.update { current ->
                     current.copy(
                         shuffleEnabled = prefs.shuffleEnabled,
                         repeatMode = prefs.repeatMode,
-                        playbackSpeed = prefs.playbackSpeed,
+                        playbackSpeed = if (isPro) prefs.playbackSpeed.coerceIn(0.25f, 4f) else prefs.playbackSpeed.coerceIn(0.5f, 2f),
                         playbackPitch = prefs.playbackPitch,
-                        overlayEnabled = prefs.dynamicIslandOverlayEnabled,
+                        overlayEnabled = isPro && prefs.dynamicIslandOverlayEnabled,
                         inAppIslandEnabled = prefs.dynamicIslandInAppEnabled,
-                        islandStyle = prefs.dynamicIslandStyle,
-                        islandAlwaysExtended = prefs.dynamicIslandAlwaysExtended,
+                        islandStyle = if (isPro) prefs.dynamicIslandStyle else DynamicIslandStyle.CLASSIC_PILL,
+                        islandAlwaysExtended = isPro && prefs.dynamicIslandAlwaysExtended,
                         islandAutoMinimizeBubble = prefs.dynamicIslandAutoMinimizeBubble,
                         ringLightEnabled = prefs.ringLightEnabled,
                         ringLightXFraction = prefs.ringLightXFraction,
@@ -365,7 +393,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ringLightSwipeLeftAction = prefs.ringLightSwipeLeftAction,
                         ringLightSwipeRightAction = prefs.ringLightSwipeRightAction,
                         ringLightSwipeUpAction = prefs.ringLightSwipeUpAction,
-                        ringLightSwipeDownAction = prefs.ringLightSwipeDownAction
+                        ringLightSwipeDownAction = prefs.ringLightSwipeDownAction,
+                        themeId = if (isPro || ThemeCatalog.isFreeTheme(prefs.themeId)) prefs.themeId else "classic_mist",
+                        appearanceMode = prefs.appearanceMode,
+                        customAccentArgb = if (isPro) prefs.customAccentArgb else null
                     )
                 }
             }
@@ -538,6 +569,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openVideoDownloadSheet(video: VideoItem) {
+        if (!video.isOnline) {
+            showMessage("This video is already saved on your device")
+            return
+        }
+        viewModelScope.launch {
+            _videoDownloadState.value = VideoDownloadUiState(video = video, isLoadingOptions = true)
+            onlineVideoRepo.fetchDownloadOptions(video)
+                .onSuccess { options ->
+                    _videoDownloadState.value = VideoDownloadUiState(
+                        video = video,
+                        isLoadingOptions = false,
+                        options = options
+                    )
+                }
+                .onFailure { err ->
+                    _videoDownloadState.value = VideoDownloadUiState(
+                        video = video,
+                        isLoadingOptions = false,
+                        error = err.message ?: "Could not fetch downloadable formats"
+                    )
+                }
+        }
+    }
+
+    fun startVideoDownload(option: VideoDownloadOption) {
+        val current = _videoDownloadState.value ?: return
+        if (current.isDownloading) return
+        viewModelScope.launch {
+            _videoDownloadState.value = current.copy(
+                isDownloading = true,
+                progress = 0f,
+                activeOptionLabel = option.label,
+                error = null
+            )
+            onlineVideoRepo.downloadMediaWithProgress(
+                context = getApplication(),
+                video = current.video,
+                option = option,
+                onProgress = { pct ->
+                    _videoDownloadState.value = _videoDownloadState.value?.copy(progress = pct)
+                }
+            ).onSuccess { msg ->
+                _videoDownloadState.value = null
+                showMessage(msg)
+                if (option.isAudioOnly) scanDeviceLibrary() else scanDeviceVideos()
+            }.onFailure { err ->
+                _videoDownloadState.value = _videoDownloadState.value?.copy(
+                    isDownloading = false,
+                    error = err.message ?: "Download failed"
+                )
+                showMessage(err.message ?: "Download failed")
+            }
+        }
+    }
+
+    fun dismissVideoDownloadSheet() {
+        if (_videoDownloadState.value?.isDownloading == true) {
+            showMessage("Download running in background...")
+        }
+        _videoDownloadState.value = null
+    }
+
     fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
         playerController.playQueue(tracks, startIndex)
     }
@@ -585,6 +679,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSleepTimer(minutes: Int) {
         playerController.setSleepTimer(minutes)
+        viewModelScope.launch { prefsRepo.setSleepTimerPresetMinutes(minutes) }
         val msg = when {
             minutes == -1 -> "Sleep timer: stop after current song"
             minutes > 0 -> "Sleep timer set for $minutes min"
@@ -627,6 +722,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             musicRepo.addTrackToPlaylist(playlistId, track.id)
             showMessage("Added \"${track.title}\" to playlist")
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, track: Track) {
+        viewModelScope.launch {
+            musicRepo.removeTrackFromPlaylist(playlistId, track.id)
+            showMessage("Removed \"${track.title}\" from playlist")
+        }
+    }
+
+    fun importPlaylistFromQrPayload(rawQr: String) {
+        viewModelScope.launch {
+            runCatching {
+                val trimmed = rawQr.trim()
+                val localList = localTracks.value
+                val (name, matchedIds) = if (trimmed.startsWith("SHUJAL_PLAYLIST|")) {
+                    val parts = trimmed.split("|", limit = 3)
+                    val plName = parts.getOrNull(1)?.ifBlank { "Shared Playlist" } ?: "Shared Playlist"
+                    val titles = parts.getOrNull(2)?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+                    val ids = titles.mapNotNull { title ->
+                        localList.firstOrNull { it.title.equals(title, ignoreCase = true) }
+                            ?: localList.firstOrNull { it.title.contains(title, ignoreCase = true) }
+                    }.map { it.id }
+                    plName to ids
+                } else {
+                    val obj = JSONObject(trimmed)
+                    val plName = obj.optString("playlist").ifBlank {
+                        obj.optString("name").ifBlank { "Shared Playlist" }
+                    }
+                    val tracksArr = obj.optJSONArray("tracks") ?: error("QR has no playlist tracks")
+                    val ids = mutableListOf<String>()
+                    for (i in 0 until tracksArr.length()) {
+                        val item = tracksArr.optJSONObject(i) ?: continue
+                        val tTitle = item.optString("title").trim()
+                        val tArtist = item.optString("artist").trim()
+                        val match = localList.firstOrNull {
+                            it.title.equals(tTitle, ignoreCase = true) &&
+                                (tArtist.isBlank() || it.artist.equals(tArtist, ignoreCase = true))
+                        } ?: localList.firstOrNull { it.title.contains(tTitle, ignoreCase = true) }
+                        if (match != null) ids += match.id
+                    }
+                    plName to ids
+                }
+                val pid = musicRepo.createPlaylist(name)
+                matchedIds.distinct().forEach { tid -> musicRepo.addTrackToPlaylist(pid, tid) }
+                showMessage("Imported playlist \"$name\" (${matchedIds.distinct().size} matched song(s))")
+            }.onFailure {
+                showMessage("Invalid Shujal playlist QR code")
+            }
         }
     }
 
@@ -831,6 +975,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun setAppearanceMode(mode: ThemeAppearanceMode) = viewModelScope.launch { prefsRepo.setAppearanceMode(mode) }
     fun setCustomAccent(argb: Long?) = viewModelScope.launch { prefsRepo.setCustomAccent(argb) }
+    fun setCustomPlayerBackground(uri: String) = viewModelScope.launch {
+        prefsRepo.setCustomPlayerBackgroundUri(uri)
+        showMessage(if (uri.isBlank()) "Reset player background to theme aurora" else "Custom player background applied")
+    }
+    fun setCustomAppIcon(iconId: String) = viewModelScope.launch {
+        val ctx = getApplication<Application>()
+        val pm = ctx.packageManager
+        val pkg = ctx.packageName
+        val aliases = mapOf(
+            "default" to "$pkg.LauncherDefault",
+            "gold" to "$pkg.LauncherGold",
+            "wave" to "$pkg.LauncherWave"
+        )
+        val targetId = if (iconId in aliases) iconId else "default"
+        aliases.forEach { (key, className) ->
+            val state = if (key == targetId) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            runCatching {
+                pm.setComponentEnabledSetting(
+                    ComponentName(pkg, className),
+                    state,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        }
+        prefsRepo.setCustomAppIconId(targetId)
+        showMessage("App icon updated (launcher may refresh in a few seconds)")
+    }
 
     fun activateProCode(rawCode: String): Pair<Boolean, String> {
         val reqId = proEntitlement.value.requestId.ifBlank { _deviceRequestId.value }

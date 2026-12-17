@@ -19,18 +19,27 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -39,13 +48,20 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -54,8 +70,10 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +87,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -82,6 +102,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ads.AdMobManager
 import com.example.data.local.PlaylistEntity
+import com.example.data.network.VideoDownloadOption
 import com.example.model.RingLightAction
 import com.example.model.Track
 import com.example.model.TrackSourceType
@@ -175,10 +196,12 @@ fun ShujalMusicRoot(
     val onlineVideoTrendingState by viewModel.onlineVideoTrendingState.collectAsStateWithLifecycle()
     val activeVideoQueue by viewModel.activeVideoQueue.collectAsStateWithLifecycle()
     val activeVideoIndex by viewModel.activeVideoIndex.collectAsStateWithLifecycle()
+    val videoDownloadState by viewModel.videoDownloadState.collectAsStateWithLifecycle()
 
     var hasAudioPermission by remember { mutableStateOf(checkAudioPermission(context)) }
     var hasVideoPermission by remember { mutableStateOf(checkVideoPermission(context)) }
     var showNowPlaying by remember { mutableStateOf(openNowPlayingOnLaunch && playback.currentTrack != null) }
+    var isFloatingVideoMinimized by remember { mutableStateOf(false) }
     var showGoProReason by remember { mutableStateOf<String?>(null) }
     var showProTools by remember { mutableStateOf(false) }
     var pendingCoverPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -194,6 +217,12 @@ fun ShujalMusicRoot(
     var ringLightCursorEditing by remember { mutableStateOf(false) }
     var showRingLightSongPopup by remember { mutableStateOf(false) }
     var requestedUpgradeVideoPerm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeVideoIndex) {
+        if (activeVideoIndex < 0) {
+            isFloatingVideoMinimized = false
+        }
+    }
 
     // In-app Dynamic Island auto-minimize to movable corner circle bubble
     var isInAppBubbleMinimized by remember { mutableStateOf(false) }
@@ -305,6 +334,20 @@ fun ShujalMusicRoot(
             viewModel.setPlaylistCover(targetPl.id, uri.toString())
         }
         pendingCoverPlaylist = null
+    }
+
+    val pickCustomBgLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.setCustomPlayerBackground(uri.toString())
+        }
     }
 
     val shareTracks: (List<Track>) -> Unit = { tracks ->
@@ -610,10 +653,19 @@ fun ShujalMusicRoot(
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = {
-                                        navController.navigate(tab.route) {
-                                            popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
+                                        val navigate = {
+                                            navController.navigate(tab.route) {
+                                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                        if (!selected && tab.route != HomeRoute) {
+                                            AdMobManager.showInterstitialIfReady(context as? Activity) {
+                                                navigate()
+                                            }
+                                        } else {
+                                            navigate()
                                         }
                                     },
                                     icon = {
@@ -762,6 +814,8 @@ fun ShujalMusicRoot(
                                             },
                                             onOpenSafFile = { openAudioFileLauncher.launch(arrayOf("audio/*")) },
                                             isPro = proEntitlement.isPro,
+                                            customBackgroundUri = prefs.customPlayerBackgroundUri,
+                                            activeSleepPresetMinutes = prefs.sleepTimerPresetMinutes,
                                             onRequestPro = { reason -> showGoProReason = reason }
                                         )
                                     }
@@ -786,6 +840,7 @@ fun ShujalMusicRoot(
                                             onOpenTrackOptions = { optionsTrack = it },
                                             onCreatePlaylist = { viewModel.createPlaylist(it) },
                                             onDeletePlaylist = viewModel::deletePlaylist,
+                                            onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
                                             onExportPlaylistM3u = { pl ->
                                                 pendingM3uPlaylist = pl
                                                 exportM3uLauncher.launch("${pl.name}.m3u8")
@@ -863,6 +918,7 @@ fun ShujalMusicRoot(
                                                 }
                                             },
                                             onDeleteVideo = deleteVideo,
+                                            onDownloadVideo = viewModel::openVideoDownloadSheet,
                                             onClearVideoHistory = viewModel::clearVideoHistory,
                                             isPro = proEntitlement.isPro
                                         )
@@ -881,6 +937,17 @@ fun ShujalMusicRoot(
                                             onSelectTheme = viewModel::selectTheme,
                                             onSetAppearance = viewModel::setAppearanceMode,
                                             onSetCustomAccent = viewModel::setCustomAccent,
+                                            onPickCustomPlayerBackground = {
+                                                if (!proEntitlement.isPro) {
+                                                    showGoProReason = "Custom Player Background is a Pro customization feature"
+                                                } else {
+                                                    pickCustomBgLauncher.launch(
+                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                    )
+                                                }
+                                            },
+                                            onResetCustomPlayerBackground = { viewModel.setCustomPlayerBackground("") },
+                                            onSelectCustomAppIcon = viewModel::setCustomAppIcon,
                                             onSetDynamicIslandOverlay = { enabled ->
                                                 viewModel.setDynamicIslandOverlay(enabled)
                                                 if (enabled && !checkOverlayPermission(context)) {
@@ -987,19 +1054,22 @@ fun ShujalMusicRoot(
                         pendingLrcTrack = tr
                         importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     },
-                    onSaveManualLyrics = viewModel::saveManualLyrics,
+                                                    onSaveManualLyrics = viewModel::saveManualLyrics,
                     isPro = proEntitlement.isPro,
+                    customBackgroundUri = prefs.customPlayerBackgroundUri,
                     onRequestPro = { reason -> showGoProReason = reason }
                 )
             }
 
-            // Full-Screen Built-In Offline & Online Video Player
+            // Built-In Offline & Online Video Player (Full-Screen or Draggable Floating Mini Mode)
             AnimatedVisibility(
                 visible = activeVideoIndex >= 0 && activeVideoQueue.isNotEmpty(),
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut()
             ) {
-                BackHandler { viewModel.closeVideoPlayer() }
+                if (!isFloatingVideoMinimized) {
+                    BackHandler { viewModel.closeVideoPlayer() }
+                }
                 VideoPlayerScreen(
                     queue = activeVideoQueue,
                     currentIndex = activeVideoIndex.coerceIn(0, (activeVideoQueue.size - 1).coerceAtLeast(0)),
@@ -1025,8 +1095,14 @@ fun ShujalMusicRoot(
                         }
                         viewModel.showMessage("Playing video audio in background")
                     },
+                    onDownloadVideo = viewModel::openVideoDownloadSheet,
+                    isFloatingMinimized = isFloatingVideoMinimized,
+                    onToggleFloatingMinimized = { isFloatingVideoMinimized = it },
                     onSwitchVideo = viewModel::switchVideoQueueIndex,
-                    onClose = viewModel::closeVideoPlayer,
+                    onClose = {
+                        isFloatingVideoMinimized = false
+                        viewModel.closeVideoPlayer()
+                    },
                     onSaveProgress = viewModel::saveVideoProgress,
                     onToggleFavorite = viewModel::toggleVideoFavorite,
                     onShareVideo = { vid ->
@@ -1249,9 +1325,21 @@ fun ShujalMusicRoot(
                         }
                     },
                     onDeleteDuplicateTracks = deleteTracks,
+                    onImportPlaylistFromQr = viewModel::importPlaylistFromQrPayload,
                     onRescanMedia = viewModel::scanDeviceLibrary,
                     onShowMessage = viewModel::showMessage,
                     onClose = { showProTools = false }
+                )
+            }
+
+            // Online Video / Audio Download Quality & Size Picker
+            videoDownloadState?.let { dlState ->
+                VideoDownloadDialog(
+                    state = dlState,
+                    isPro = proEntitlement.isPro,
+                    onRequestPro = { reason -> showGoProReason = reason },
+                    onSelectOption = { option -> viewModel.startVideoDownload(option) },
+                    onDismiss = viewModel::dismissVideoDownloadSheet
                 )
             }
 
@@ -1278,6 +1366,184 @@ fun ShujalMusicRoot(
             }
         }
     }
+}
+
+private enum class DownloadFilterTab(val label: String) {
+    ALL("All"),
+    VIDEO("Video"),
+    AUDIO("Audio")
+}
+
+@Composable
+private fun VideoDownloadDialog(
+    state: VideoDownloadUiState,
+    isPro: Boolean,
+    onRequestPro: (String) -> Unit,
+    onSelectOption: (VideoDownloadOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var filterTab by remember(state.video.id) { mutableStateOf(DownloadFilterTab.ALL) }
+    val filteredOptions = remember(state.options, filterTab) {
+        when (filterTab) {
+            DownloadFilterTab.ALL -> state.options
+            DownloadFilterTab.VIDEO -> state.options.filter { !it.isAudioOnly }
+            DownloadFilterTab.AUDIO -> state.options.filter { it.isAudioOnly }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Download Video / Audio",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = state.video.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (state.isDownloading) {
+                    Text(
+                        text = "Downloading ${state.activeOptionLabel} (${(state.progress * 100).roundToInt()}%)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    LinearProgressIndicator(
+                        progress = { state.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (state.isLoadingOptions) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Checking available qualities & file sizes...",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else {
+                    state.error?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    if (state.options.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DownloadFilterTab.entries.forEach { tab ->
+                                FilterChip(
+                                    selected = filterTab == tab,
+                                    onClick = { filterTab = tab },
+                                    label = { Text(tab.label) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                )
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(250.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(filteredOptions, key = { it.id }) { option ->
+                                val lockedByPro = option.isHd720Plus && !isPro
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .clickable {
+                                            if (lockedByPro) {
+                                                onRequestPro("HD 720p/1080p video download requires Shujal Pro")
+                                            } else {
+                                                onSelectOption(option)
+                                            }
+                                        }
+                                        .testTag("download_option_${option.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (option.isAudioOnly) {
+                                                Icons.Rounded.AudioFile
+                                            } else {
+                                                Icons.Rounded.VideoFile
+                                            },
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${option.qualityLabel} • ${option.formatLabel}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${option.formattedSize} • ${if (option.isAudioOnly) "Saves to Music" else "Saves to Movies"}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (lockedByPro) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.WorkspacePremium,
+                                                contentDescription = "Pro HD quality",
+                                                tint = MaterialTheme.colorScheme.tertiary
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Download,
+                                                contentDescription = "Download ${option.qualityLabel}",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (state.isDownloading) "Hide" else "Close")
+            }
+        }
+    )
 }
 
 private fun checkAudioPermission(context: Context): Boolean {

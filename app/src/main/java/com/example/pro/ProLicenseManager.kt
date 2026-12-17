@@ -149,17 +149,15 @@ object ProLicenseManager {
             return ProVerificationResult.Invalid("Device date/time looks out of sync. Please restore automatic date & time.")
         }
 
-        val cleanCode = code.uppercase().replace(Regex("[^0-9A-Z]"), "")
-            .replace('O', '0')
-            .replace('I', '1')
-            .replace('L', '1')
-        // Preserve leading "PROL" prefix distinction by checking original stripped string
         val rawUpper = code.uppercase().replace(Regex("[^0-9A-Z]"), "")
         val cleanReq = normalizeRequestId(requestId)
+        val normalizeCrockford: (String) -> String = { s ->
+            s.replace('O', '0').replace('I', '1').replace('L', '1')
+        }
 
         return when {
             rawUpper.startsWith("PROL") && rawUpper.length == 14 -> {
-                val providedSig = rawUpper.substring(4)
+                val providedSig = normalizeCrockford(rawUpper.substring(4))
                 val expectedMac = hmacSha256(secret, "$cleanReq|L|LIFETIME")
                 val expectedSig = encodeBytes32(expectedMac, 10)
                 if (constantTimeEquals(providedSig, expectedSig)) {
@@ -171,8 +169,8 @@ object ProLicenseManager {
                 }
             }
             rawUpper.startsWith("PROM") && rawUpper.length == 15 -> {
-                val dayPart = rawUpper.substring(4, 7)
-                val providedSig = rawUpper.substring(7)
+                val dayPart = normalizeCrockford(rawUpper.substring(4, 7))
+                val providedSig = normalizeCrockford(rawUpper.substring(7))
                 val issueDay = decodeDayBase32(dayPart)
                     ?: return ProVerificationResult.Invalid("Malformed Monthly code date.")
                 val expectedMac = hmacSha256(secret, "$cleanReq|M|$issueDay")
@@ -197,7 +195,6 @@ object ProLicenseManager {
                 )
             }
             else -> {
-                val _unused = cleanCode
                 ProVerificationResult.Invalid("Enter a valid PRO-M-... or PRO-L-... unlock code.")
             }
         }

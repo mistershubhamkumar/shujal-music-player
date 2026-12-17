@@ -112,6 +112,7 @@ fun LibraryScreen(
     onOpenTrackOptions: (Track) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (PlaylistEntity) -> Unit,
+    onRemoveTrackFromPlaylist: (Long, Track) -> Unit = { _, _ -> },
     onExportPlaylistM3u: (PlaylistEntity) -> Unit,
     onExcludeFolder: (String) -> Unit,
     onShareSelectedTracks: (List<Track>) -> Unit,
@@ -127,6 +128,7 @@ fun LibraryScreen(
     var selectedTab by remember { mutableStateOf(LibraryTab.SONGS) }
     var searchQuery by remember { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var expandedPlaylistId by remember { mutableStateOf<Long?>(null) }
 
     // Long-press multi-select state
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -145,7 +147,32 @@ fun LibraryScreen(
         }
     }
 
-    val favTracks = remember(localTracks, favTrackIds) { localTracks.filter { it.id in favTrackIds } }
+    val favTracks = remember(localTracks, favTrackIds, searchQuery) {
+        localTracks.filter {
+            it.id in favTrackIds && (
+                searchQuery.isBlank() ||
+                    it.title.contains(searchQuery, true) ||
+                    it.artist.contains(searchQuery, true) ||
+                    it.album.contains(searchQuery, true)
+                )
+        }
+    }
+    val filteredAlbums = remember(albums, searchQuery) {
+        if (searchQuery.isBlank()) albums
+        else albums.filter { it.name.contains(searchQuery, true) || it.artist.contains(searchQuery, true) }
+    }
+    val filteredArtists = remember(artists, searchQuery) {
+        if (searchQuery.isBlank()) artists else artists.filter { it.name.contains(searchQuery, true) }
+    }
+    val filteredFolders = remember(folders, searchQuery) {
+        if (searchQuery.isBlank()) folders else folders.filter { it.name.contains(searchQuery, true) }
+    }
+    val filteredGenres = remember(genres, searchQuery) {
+        if (searchQuery.isBlank()) genres else genres.filter { it.name.contains(searchQuery, true) }
+    }
+    val filteredPlaylists = remember(playlists, searchQuery) {
+        if (searchQuery.isBlank()) playlists else playlists.filter { it.name.contains(searchQuery, true) }
+    }
 
     fun toggleSelection(trackId: String) {
         selectedIds = if (trackId in selectedIds) selectedIds - trackId else selectedIds + trackId
@@ -344,7 +371,7 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.ALBUMS -> {
-                        items(albums, key = { "${it.id}_${it.name}" }) { album ->
+                        items(filteredAlbums, key = { "${it.id}_${it.name}" }) { album ->
                             GlassCard(Modifier.fillMaxWidth(), onClick = { onPlayTracks(album.tracks, 0) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp))) {
@@ -360,7 +387,7 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.ARTISTS -> {
-                        items(artists, key = { it.name }) { artist ->
+                        items(filteredArtists, key = { it.name }) { artist ->
                             GlassCard(Modifier.fillMaxWidth(), onClick = { onPlayTracks(artist.tracks, 0) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Icon(Icons.Rounded.Person, null, modifier = Modifier.size(34.dp))
@@ -373,7 +400,7 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.FOLDERS -> {
-                        items(folders, key = { it.path }) { folder ->
+                        items(filteredFolders, key = { it.path }) { folder ->
                             GlassCard(Modifier.fillMaxWidth(), onClick = { onPlayTracks(folder.tracks, 0) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Icon(Icons.Rounded.Folder, null)
@@ -389,7 +416,7 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.GENRES -> {
-                        items(genres, key = { it.name }) { genre ->
+                        items(filteredGenres, key = { it.name }) { genre ->
                             GlassCard(Modifier.fillMaxWidth(), onClick = { onPlayTracks(genre.tracks, 0) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Icon(Icons.Rounded.MusicNote, null)
@@ -402,14 +429,20 @@ fun LibraryScreen(
                         }
                     }
                     LibraryTab.PLAYLISTS -> {
-                        if (playlists.isEmpty()) {
+                        if (filteredPlaylists.isEmpty()) {
                             item { EmptyLibraryCard("No playlists yet. Tap + at the top to create one.") }
                         } else {
-                            items(playlists, key = { it.id }) { pl ->
+                            items(filteredPlaylists, key = { it.id }) { pl ->
                                 val trackIds = playlistRefs.filter { it.playlistId == pl.id }.map { it.trackId }.toSet()
                                 val tracks = localTracks.filter { it.id in trackIds }
                                 val coverUri = playlistCovers[pl.id]
-                                GlassCard(Modifier.fillMaxWidth(), onClick = { if (tracks.isNotEmpty()) onPlayTracks(tracks, 0) }) {
+                                val isExpanded = expandedPlaylistId == pl.id
+                                GlassCard(
+                                    Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        expandedPlaylistId = if (isExpanded) null else pl.id
+                                    }
+                                ) {
                                     Row(
                                         Modifier.fillMaxWidth(),
                                         Arrangement.spacedBy(10.dp),
@@ -422,9 +455,18 @@ fun LibraryScreen(
                                         }
                                         Column(Modifier.weight(1f)) {
                                             Text(pl.name, style = MaterialTheme.typography.titleMedium)
-                                            Text("${tracks.size} tracks", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                "${tracks.size} tracks • Tap to ${if (isExpanded) "collapse" else "view"}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                         Row {
+                                            if (tracks.isNotEmpty()) {
+                                                IconButton(onClick = { onPlayTracks(tracks, 0) }) {
+                                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play playlist")
+                                                }
+                                            }
                                             IconButton(
                                                 onClick = {
                                                     if (isPro) onPickPlaylistCover(pl)
@@ -449,12 +491,44 @@ fun LibraryScreen(
                                             }
                                         }
                                     }
+                                    if (isExpanded) {
+                                        Spacer(Modifier.height(8.dp))
+                                        if (tracks.isEmpty()) {
+                                            Text(
+                                                "No tracks in this playlist yet. Tap ⋮ on any song to add it.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            tracks.forEachIndexed { tidx, tr ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { onPlayTracks(tracks, tidx) }
+                                                        .padding(vertical = 6.dp, horizontal = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        tr.title,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        modifier = Modifier.weight(1f),
+                                                        maxLines = 1
+                                                    )
+                                                    IconButton(onClick = { onRemoveTrackFromPlaylist(pl.id, tr) }) {
+                                                        Icon(Icons.Rounded.Close, contentDescription = "Remove track from playlist")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                     LibraryTab.SMART -> {
-                        items(smartPlaylists) { smart ->
+                        val filteredSmart = if (searchQuery.isBlank()) smartPlaylists else smartPlaylists.filter { it.kind.title.contains(searchQuery, true) }
+                        items(filteredSmart) { smart ->
                             GlassCard(Modifier.fillMaxWidth(), onClick = { if (smart.tracks.isNotEmpty()) onPlayTracks(smart.tracks, 0) }) {
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {

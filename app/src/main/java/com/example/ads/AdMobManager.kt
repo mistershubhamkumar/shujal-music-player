@@ -26,6 +26,7 @@ object AdMobManager {
         get() = BuildConfig.ADMOB_INTERSTITIAL_UNIT_ID.ifBlank { TEST_INTERSTITIAL_UNIT_ID }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     @Volatile
     private var isInitialized = false
@@ -63,7 +64,7 @@ object AdMobManager {
         if (isProUser || interstitialAd != null || isLoadingInterstitial) return
         val appContext = context.applicationContext
         isLoadingInterstitial = true
-        CoroutineScope(Dispatchers.Main).launch {
+        mainScope.launch {
             runCatching {
                 val request = AdRequest.Builder().build()
                 InterstitialAd.load(

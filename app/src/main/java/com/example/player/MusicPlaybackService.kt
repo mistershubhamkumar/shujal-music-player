@@ -42,16 +42,22 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.network.OnlineMusicRepository
 import com.example.data.repository.MusicRepository
 import com.example.data.scanner.LocalMusicScanner
+import com.example.model.DynamicIslandStyle
+import com.example.model.EqPreset
 import com.example.model.RepeatModeState
 import com.example.model.Track
 import com.example.overlay.FloatingOverlayManager
+import com.example.pro.ProLicenseManager
+import com.example.ui.theme.ThemeCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
@@ -70,7 +76,8 @@ class MusicPlaybackService : MediaSessionService() {
     private var sleepTimerJob: Job? = null
     private var fadeJob: Job? = null
     private var fadeEnabled: Boolean = true
-    private var crossfadeSec: Int = 3
+    private var crossfadeSec: Int = 0
+    private var lockScreenControlsEnabled: Boolean = true
     private var sleepAfterCurrentTrack: Boolean = false
     private var lastRecordedTrackId: String? = null
     private var outroFadeTriggeredForIndex: Int = -1
@@ -202,7 +209,10 @@ class MusicPlaybackService : MediaSessionService() {
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setSilent(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(
+                if (lockScreenControlsEnabled) NotificationCompat.VISIBILITY_PUBLIC
+                else NotificationCompat.VISIBILITY_SECRET
+            )
             .build()
 
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -324,21 +334,60 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     private fun observePreferences() {
+        val minuteTicker = flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(60_000L)
+            }
+        }
         serviceScope.launch {
-            prefsRepo.preferencesFlow.collect { prefs ->
+            combine(prefsRepo.preferencesFlow, minuteTicker) { prefs, nowMs ->
+                prefs to nowMs
+            }.collect { (prefs, nowMs) ->
+                val reqId = ProLicenseManager.computeDeviceRequestId(this@MusicPlaybackService, prefs.proDeviceSeed)
+                val isPro = ProLicenseManager.evaluateStoredEntitlement(
+                    storedCode = prefs.proUnlockCode,
+                    requestId = reqId,
+                    nowMs = nowMs,
+                    lastSeenClockMs = prefs.proLastClockMs
+                ).isPro
+
+                val effectiveNorm = isPro && prefs.volumeNormalization
+                val effectiveGapless = isPro && prefs.gaplessEnabled
+                val effectiveCrossfade = if (isPro) prefs.crossfadeSeconds else 0
+                val effectiveOverlay = isPro && prefs.dynamicIslandOverlayEnabled
+                val effectiveExtended = isPro && prefs.dynamicIslandAlwaysExtended
+                val effectiveStyle = if (isPro) prefs.dynamicIslandStyle else DynamicIslandStyle.CLASSIC_PILL
+                val effectiveSpeed = if (isPro) prefs.playbackSpeed.coerceIn(0.25f, 4f) else prefs.playbackSpeed.coerceIn(0.5f, 2f)
+                val effectivePreset = if (!isPro && prefs.eqPreset == EqPreset.CUSTOM) EqPreset.FLAT else prefs.eqPreset
+                val effectiveBands = when {
+                    !isPro && prefs.eqPreset == EqPreset.CUSTOM -> EqPreset.FLAT.bandsDb
+                    !isPro -> effectivePreset.bandsDb
+                    else -> prefs.eqBandsDb
+                }
+                val effectiveBass = if (isPro) prefs.bassBoostStrength else 0
+                val effectiveVirt = if (isPro) prefs.virtualizerStrength else 0
+                val effectiveThemeId = if (isPro || ThemeCatalog.isFreeTheme(prefs.themeId)) prefs.themeId else "classic_mist"
+                val effectiveAccent = if (isPro) prefs.customAccentArgb else null
+
+                lockScreenControlsEnabled = prefs.lockScreenControls
                 audioProcessor.stereoBalance = prefs.stereoBalance
-                audioProcessor.normalizationEnabled = prefs.volumeNormalization
+                audioProcessor.normalizationEnabled = effectiveNorm
+                audioProcessor.updateEqSettings(
+                    enabled = prefs.eqEnabled,
+                    bandsDb = effectiveBands
+                )
                 effectsController.updateSettings(
                     enabled = prefs.eqEnabled,
-                    bandsDb = prefs.eqBandsDb,
-                    bassBoostStrength = prefs.bassBoostStrength,
-                    virtualizerStrength = prefs.virtualizerStrength
+                    bandsDb = effectiveBands,
+                    bassBoostStrength = effectiveBass,
+                    virtualizerStrength = effectiveVirt
                 )
                 fadeEnabled = prefs.fadeOnPlayPause
-                crossfadeSec = prefs.crossfadeSeconds
-                player.pauseAtEndOfMediaItems = !prefs.gaplessEnabled
+                crossfadeSec = effectiveCrossfade
+                player.pauseAtEndOfMediaItems = !effectiveGapless
                 player.playbackParameters = PlaybackParameters(
-                    prefs.playbackSpeed.coerceIn(0.25f, 4f),
+                    effectiveSpeed,
                     prefs.playbackPitch.coerceIn(0.5f, 2f)
                 )
                 if (player.shuffleModeEnabled != prefs.shuffleEnabled) {
@@ -352,12 +401,12 @@ class MusicPlaybackService : MediaSessionService() {
                     it.copy(
                         shuffleEnabled = prefs.shuffleEnabled,
                         repeatMode = prefs.repeatMode,
-                        playbackSpeed = prefs.playbackSpeed,
+                        playbackSpeed = effectiveSpeed,
                         playbackPitch = prefs.playbackPitch,
-                        overlayEnabled = prefs.dynamicIslandOverlayEnabled,
+                        overlayEnabled = effectiveOverlay,
                         inAppIslandEnabled = prefs.dynamicIslandInAppEnabled,
-                        islandStyle = prefs.dynamicIslandStyle,
-                        islandAlwaysExtended = prefs.dynamicIslandAlwaysExtended,
+                        islandStyle = effectiveStyle,
+                        islandAlwaysExtended = effectiveExtended,
                         islandAutoMinimizeBubble = prefs.dynamicIslandAutoMinimizeBubble,
                         ringLightEnabled = prefs.ringLightEnabled,
                         ringLightXFraction = prefs.ringLightXFraction,
@@ -369,7 +418,10 @@ class MusicPlaybackService : MediaSessionService() {
                         ringLightSwipeLeftAction = prefs.ringLightSwipeLeftAction,
                         ringLightSwipeRightAction = prefs.ringLightSwipeRightAction,
                         ringLightSwipeUpAction = prefs.ringLightSwipeUpAction,
-                        ringLightSwipeDownAction = prefs.ringLightSwipeDownAction
+                        ringLightSwipeDownAction = prefs.ringLightSwipeDownAction,
+                        themeId = effectiveThemeId,
+                        appearanceMode = prefs.appearanceMode,
+                        customAccentArgb = effectiveAccent
                     )
                 }
             }

@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,7 +81,15 @@ import com.example.pro.VaultMediaItem
 import com.example.ui.components.GlassCard
 import com.example.ui.components.QrCodeBox
 import com.example.ui.components.formatTimeMs
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.roundToLong
 
 @Composable
@@ -96,6 +106,7 @@ fun ProToolsScreen(
     onPlayVaultVideo: (VideoItem) -> Unit,
     onSetRingtone: (Track) -> Unit,
     onDeleteDuplicateTracks: (List<Track>) -> Unit,
+    onImportPlaylistFromQr: (String) -> Unit = {},
     onRescanMedia: () -> Unit,
     onShowMessage: (String) -> Unit,
     onClose: () -> Unit,
@@ -162,6 +173,32 @@ fun ProToolsScreen(
                         onShowMessage("Added video to Private Vault")
                     }
                     .onFailure { onShowMessage(it.message ?: "Vault import failed") }
+            }
+        }
+    }
+
+    val importQrImageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val decoded = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val bmp = context.contentResolver.openInputStream(uri)?.use {
+                            BitmapFactory.decodeStream(it)
+                        } ?: return@runCatching null
+                        val pixels = IntArray(bmp.width * bmp.height)
+                        bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                        val source = RGBLuminanceSource(bmp.width, bmp.height, pixels)
+                        val binary = BinaryBitmap(HybridBinarizer(source))
+                        QRCodeReader().decode(binary).text
+                    }.getOrNull()
+                }
+                if (decoded.isNullOrBlank()) {
+                    onShowMessage("Could not read a playlist QR code from this image")
+                } else {
+                    onImportPlaylistFromQr(decoded)
+                }
             }
         }
     }
@@ -462,16 +499,31 @@ fun ProToolsScreen(
                 }
             }
 
-            // 5. QR Playlist Sharing
+            // 5. QR Playlist Sharing & Import
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = primary)
-                        Text("QR Playlist Sharing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = primary)
+                            Text("QR Playlist Sharing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                importQrImageLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        ) {
+                            Text("Scan QR Image")
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
                     if (playlists.isEmpty()) {
-                        Text("Create a playlist in Library to generate its QR Code.", style = MaterialTheme.typography.bodySmall)
+                        Text("Create a playlist in Library to generate its QR Code, or tap 'Scan QR Image' to import.", style = MaterialTheme.typography.bodySmall)
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(playlists, key = { it.id }) { pl ->
@@ -485,8 +537,16 @@ fun ProToolsScreen(
                         selectedPlaylistForQr?.let { pl ->
                             val trackMap = remember(localTracks) { localTracks.associateBy { it.id } }
                             val ids = playlistRefs.filter { it.playlistId == pl.id }.map { it.trackId }
-                            val titles = ids.mapNotNull { trackMap[it]?.title }.take(15)
-                            val payload = "SHUJAL_PLAYLIST|${pl.name}|${titles.joinToString(",")}".take(320)
+                            val payload = remember(pl.id, ids, trackMap) {
+                                val arr = JSONArray()
+                                ids.mapNotNull { trackMap[it] }.take(20).forEach { t ->
+                                    arr.put(JSONObject().put("title", t.title).put("artist", t.artist))
+                                }
+                                JSONObject()
+                                    .put("playlist", pl.name)
+                                    .put("tracks", arr)
+                                    .toString()
+                            }
                             Spacer(Modifier.height(10.dp))
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -513,7 +573,7 @@ fun ProToolsScreen(
                         Text("No duplicate audio files detected on your device.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF16A34A))
                     } else {
                         Text("${duplicates.size} duplicate group(s) found:", style = MaterialTheme.typography.bodySmall)
-                        duplicates.take(5).forEach { group ->
+                        duplicates.forEach { group ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,

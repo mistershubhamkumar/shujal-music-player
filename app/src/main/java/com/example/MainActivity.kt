@@ -1,6 +1,9 @@
 package com.example
 
+import android.app.PictureInPictureParams
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,6 +24,22 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         PlaybackStateHolder.setAppForeground(true)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            PlaybackStateHolder.isVideoPlayingForPip &&
+            PlaybackStateHolder.isProActive &&
+            !isInPictureInPictureMode
+        ) {
+            runCatching {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            }
+        }
     }
 
     override fun onStop() {

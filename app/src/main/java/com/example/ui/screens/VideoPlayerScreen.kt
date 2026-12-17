@@ -34,6 +34,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -49,6 +50,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -66,8 +68,11 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
@@ -77,6 +82,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -98,6 +104,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -117,11 +124,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
@@ -144,10 +154,12 @@ import androidx.media3.ui.SubtitleView
 import com.example.data.local.VideoPlaybackProgressEntity
 import com.example.model.VideoItem
 import com.example.model.VideoResizeOption
+import com.example.player.PlaybackStateHolder
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.GlassmorphicSurface
 import com.example.ui.components.formatTimeMs
 import kotlinx.coroutines.delay
+import java.io.File
 import kotlin.math.roundToInt
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -171,6 +183,9 @@ fun VideoPlayerScreen(
     isPro: Boolean = false,
     onRequestPro: (String) -> Unit = {},
     onPlayVideoInBackgroundAudio: ((VideoItem, String?, Long) -> Unit)? = null,
+    onDownloadVideo: (VideoItem) -> Unit = {},
+    isFloatingMinimized: Boolean = false,
+    onToggleFloatingMinimized: (Boolean) -> Unit = {},
     onSwitchVideo: (Int) -> Unit,
     onClose: () -> Unit,
     onSaveProgress: (VideoItem, Long, Long) -> Unit,
@@ -217,11 +232,15 @@ fun VideoPlayerScreen(
 
     // Pro Video Controls state
     var audioBoostMb by remember { mutableIntStateOf(0) }
+    var audioSessionIdState by remember { mutableIntStateOf(C.AUDIO_SESSION_ID_UNSET) }
     var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
     var abStartMs by remember(video.id) { mutableStateOf<Long?>(null) }
     var abEndMs by remember(video.id) { mutableStateOf<Long?>(null) }
     var subtitleScale by remember { mutableFloatStateOf(1.0f) }
+    var subtitleSyncOffsetMs by remember(video.id) { mutableLongStateOf(0L) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var floatDragX by remember { mutableStateOf<Float?>(null) }
+    var floatDragY by remember { mutableStateOf<Float?>(null) }
 
     // Gesture overlay state
     var gestureHud by remember { mutableStateOf(ActiveGestureHud.NONE) }
@@ -262,34 +281,43 @@ fun VideoPlayerScreen(
     var resolvedStreamUri by remember(video.id) { mutableStateOf<String?>(null) }
     var externalSubtitleUri by remember(video.id) { mutableStateOf<Uri?>(null) }
 
+    fun attachExternalSubtitle(uri: Uri, offsetMs: Long) {
+        if (useYouTubeEmbed) return
+        val shiftedUri = if (offsetMs != 0L) {
+            createTimeShiftedSubtitleFile(context, uri, offsetMs) ?: uri
+        } else {
+            uri
+        }
+        val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val mime = detectSubtitleMimeType(uri.toString())
+        val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(shiftedUri)
+            .setMimeType(mime)
+            .setLanguage("en")
+            .setLabel("External Subtitle")
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+        val mediaUri = resolvedStreamUri ?: video.uri
+        val updatedItem = MediaItem.Builder()
+            .setUri(mediaUri)
+            .setSubtitleConfigurations(listOf(subtitleConfig))
+            .build()
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
+        exoPlayer.setMediaItem(updatedItem, resumePos)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
     val pickSubtitleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             externalSubtitleUri = uri
-            if (!useYouTubeEmbed) {
-                val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val mime = detectSubtitleMimeType(uri.toString())
-                val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(uri)
-                    .setMimeType(mime)
-                    .setLanguage("en")
-                    .setLabel("External Subtitle")
-                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                    .build()
-                val mediaUri = resolvedStreamUri ?: video.uri
-                val updatedItem = MediaItem.Builder()
-                    .setUri(mediaUri)
-                    .setSubtitleConfigurations(listOf(subtitleConfig))
-                    .build()
-                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                    .buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .build()
-                exoPlayer.setMediaItem(updatedItem, resumePos)
-                exoPlayer.prepare()
-                exoPlayer.playWhenReady = true
-                onShowMessage("Loaded external subtitle file")
-            }
+            subtitleSyncOffsetMs = 0L
+            attachExternalSubtitle(uri, 0L)
+            onShowMessage("Loaded external subtitle file")
         }
     }
 
@@ -360,6 +388,11 @@ fun VideoPlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                PlaybackStateHolder.isVideoPlayingForPip = playing
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                audioSessionIdState = audioSessionId
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -393,6 +426,7 @@ fun VideoPlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            PlaybackStateHolder.isVideoPlayingForPip = false
             onSaveProgress(video, positionMs, durationMs)
             runCatching { loudnessEnhancer?.release() }
             exoPlayer.removeListener(listener)
@@ -402,12 +436,17 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(audioBoostMb, isPro, useYouTubeEmbed) {
+    LaunchedEffect(isPlaying) {
+        PlaybackStateHolder.isVideoPlayingForPip = isPlaying
+    }
+
+    LaunchedEffect(audioBoostMb, isPro, useYouTubeEmbed, audioSessionIdState) {
         if (!isPro || audioBoostMb <= 0 || useYouTubeEmbed) {
             runCatching { loudnessEnhancer?.enabled = false }
             return@LaunchedEffect
         }
-        val sessionId = exoPlayer.audioSessionId
+        val sessionId = audioSessionIdState.takeIf { it != C.AUDIO_SESSION_ID_UNSET && it > 0 }
+            ?: exoPlayer.audioSessionId
         if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
             runCatching {
                 val enhancer = loudnessEnhancer ?: LoudnessEnhancer(sessionId).also { loudnessEnhancer = it }
@@ -482,114 +521,191 @@ fun VideoPlayerScreen(
         activity?.isInPictureInPictureMode == true
     } else false
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .testTag("video_player_screen")
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier = if (isFloatingMinimized && !isInPip) {
+            Modifier.fillMaxSize().testTag("video_player_floating_layer")
+        } else {
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .testTag("video_player_screen")
+        }
     ) {
-        if (useYouTubeEmbed && !video.youtubeId.isNullOrBlank()) {
-            // Built-In Error-153-Proof YouTube IFrame Player with JS Controls Bridge
-            val ytId = video.youtubeId
-            @SuppressLint("SetJavaScriptEnabled")
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        webChromeClient = WebChromeClient()
-                        webViewClient = WebViewClient()
-                        addJavascriptInterface(
-                            object {
-                                @JavascriptInterface
-                                fun onState(playing: Boolean, posSec: Double, durSec: Double) {
-                                    post {
-                                        isPlaying = playing
-                                        positionMs = (posSec * 1000.0).toLong().coerceAtLeast(0L)
-                                        if (durSec > 1.0) durationMs = (durSec * 1000.0).toLong()
-                                    }
-                                }
+        val winW = with(density) { 216.dp.toPx() }
+        val winH = with(density) { 128.dp.toPx() }
+        val maxFloatX = (constraints.maxWidth.toFloat() - winW).coerceAtLeast(0f)
+        val maxFloatY = (constraints.maxHeight.toFloat() - winH - with(density) { 96.dp.toPx() }).coerceAtLeast(0f)
+        val curFloatX = (floatDragX ?: (maxFloatX - with(density) { 14.dp.toPx() })).coerceIn(0f, maxFloatX)
+        val curFloatY = (floatDragY ?: (maxFloatY - with(density) { 20.dp.toPx() })).coerceIn(0f, maxFloatY)
 
-                                @JavascriptInterface
-                                fun onEnded() {
-                                    post {
-                                        if (sleepAfterVideo) {
-                                            sleepAfterVideo = false
-                                            isPlaying = false
-                                        } else if (loopSingle) {
-                                            evaluateJavascript("window.shujalSeekTo && window.shujalSeekTo(0); window.shujalPlay && window.shujalPlay();", null)
-                                        } else if (currentIndex < queue.lastIndex) {
-                                            onSwitchVideo(currentIndex + 1)
+        val videoSurfaceModifier = if (isFloatingMinimized && !isInPip) {
+            Modifier
+                .offset { IntOffset(curFloatX.roundToInt(), curFloatY.roundToInt()) }
+                .size(216.dp, 128.dp)
+                .shadow(18.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color.Black)
+                .border(1.5.dp, primary.copy(alpha = 0.75f), RoundedCornerShape(18.dp))
+                .pointerInput(video.id) {
+                    detectDragGestures { change, drag ->
+                        change.consume()
+                        val bx = floatDragX ?: (maxFloatX - with(density) { 14.dp.toPx() })
+                        val by = floatDragY ?: (maxFloatY - with(density) { 20.dp.toPx() })
+                        floatDragX = (bx + drag.x).coerceIn(0f, maxFloatX)
+                        floatDragY = (by + drag.y).coerceIn(0f, maxFloatY)
+                    }
+                }
+        } else {
+            Modifier.fillMaxSize()
+        }
+
+        Box(modifier = videoSurfaceModifier) {
+            if (useYouTubeEmbed && !video.youtubeId.isNullOrBlank()) {
+                // Built-In Error-153-Proof YouTube IFrame Player with JS Controls Bridge
+                val ytId = video.youtubeId
+                @SuppressLint("SetJavaScriptEnabled")
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            setBackgroundColor(android.graphics.Color.BLACK)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            settings.cacheMode = WebSettings.LOAD_DEFAULT
+                            webChromeClient = WebChromeClient()
+                            webViewClient = WebViewClient()
+                            addJavascriptInterface(
+                                object {
+                                    @JavascriptInterface
+                                    fun onState(playing: Boolean, posSec: Double, durSec: Double) {
+                                        post {
+                                            isPlaying = playing
+                                            positionMs = (posSec * 1000.0).toLong().coerceAtLeast(0L)
+                                            if (durSec > 1.0) durationMs = (durSec * 1000.0).toLong()
                                         }
                                     }
-                                }
-                            },
-                            "AndroidYtBridge"
+
+                                    @JavascriptInterface
+                                    fun onEnded() {
+                                        post {
+                                            if (sleepAfterVideo) {
+                                                sleepAfterVideo = false
+                                                isPlaying = false
+                                            } else if (loopSingle) {
+                                                evaluateJavascript("window.shujalSeekTo && window.shujalSeekTo(0); window.shujalPlay && window.shujalPlay();", null)
+                                            } else if (currentIndex < queue.lastIndex) {
+                                                onSwitchVideo(currentIndex + 1)
+                                            }
+                                        }
+                                    }
+                                },
+                                "AndroidYtBridge"
+                            )
+                            tag = ytId
+                            loadDataWithBaseURL(
+                                "https://com.shujal.musicplayer/",
+                                buildYouTubePlayerHtml(ytId, ytStartSec),
+                                "text/html",
+                                "utf-8",
+                                null
+                            )
+                            ytWebView = this
+                        }
+                    },
+                    update = { wv ->
+                        ytWebView = wv
+                        if (wv.tag != ytId) {
+                            wv.tag = ytId
+                            wv.loadDataWithBaseURL(
+                                "https://com.shujal.musicplayer/",
+                                buildYouTubePlayerHtml(ytId, ytStartSec),
+                                "text/html",
+                                "utf-8",
+                                null
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                // Media3 Hardware Video Surface
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            keepScreenOn = true
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            player = exoPlayer
+                            playerViewRef = this
+                        }
+                    },
+                    update = { pv ->
+                        playerViewRef = pv
+                        pv.player = exoPlayer
+                        pv.resizeMode = when (resizeOption) {
+                            VideoResizeOption.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            VideoResizeOption.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                            VideoResizeOption.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        }
+                        pv.subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            if (isFloatingMinimized && !isInPip) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(bottomStart = 12.dp))
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (useYouTubeEmbed) {
+                                val nextPlay = !isPlaying
+                                ytWebView?.evaluateJavascript(if (nextPlay) "window.shujalPlay && window.shujalPlay();" else "window.shujalPause && window.shujalPause();", null)
+                                isPlaying = nextPlay
+                            } else {
+                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            }
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play/Pause floating video",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
                         )
-                        tag = ytId
-                        loadDataWithBaseURL(
-                            "https://com.shujal.musicplayer/",
-                            buildYouTubePlayerHtml(ytId, ytStartSec),
-                            "text/html",
-                            "utf-8",
-                            null
-                        )
-                        ytWebView = this
                     }
-                },
-                update = { wv ->
-                    ytWebView = wv
-                    if (wv.tag != ytId) {
-                        wv.tag = ytId
-                        wv.loadDataWithBaseURL(
-                            "https://com.shujal.musicplayer/",
-                            buildYouTubePlayerHtml(ytId, ytStartSec),
-                            "text/html",
-                            "utf-8",
-                            null
-                        )
+                    IconButton(
+                        onClick = { onToggleFloatingMinimized(false) },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Expand video", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            // Media3 Hardware Video Surface
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        keepScreenOn = true
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        player = exoPlayer
-                        playerViewRef = this
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close floating video", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
-                },
-                update = { pv ->
-                    playerViewRef = pv
-                    pv.player = exoPlayer
-                    pv.resizeMode = when (resizeOption) {
-                        VideoResizeOption.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        VideoResizeOption.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                        VideoResizeOption.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    }
-                    pv.subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+                }
+            }
         }
 
         // Interactive Gesture Layer (Full surface for ExoPlayer; side brightness/volume edges + lock support for YouTube Embed)
-        if (!isInPip && !useYouTubeEmbed) {
+        if (!isInPip && !isFloatingMinimized && !useYouTubeEmbed) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -674,7 +790,7 @@ fun VideoPlayerScreen(
                         } else Modifier
                     )
             ) {}
-        } else if (!isInPip && useYouTubeEmbed) {
+        } else if (!isInPip && !isFloatingMinimized && useYouTubeEmbed) {
             if (isLocked) {
                 Box(
                     modifier = Modifier
@@ -737,38 +853,40 @@ fun VideoPlayerScreen(
         }
 
         // Buffering / Error Center Status
-        if (isBuffering && playbackError == null) {
+        if (isBuffering && playbackError == null && !isFloatingMinimized) {
             CircularProgressIndicator(
                 color = primary,
                 modifier = Modifier.align(Alignment.Center)
             )
         }
 
-        playbackError?.let { errMsg ->
-            GlassmorphicSurface(
-                cornerRadius = 24.dp,
-                contentPadding = 18.dp,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp)
-            ) {
-                Text("Playback Issue", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Spacer(Modifier.height(6.dp))
-                Text(errMsg, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = {
-                        playbackError = null
-                        exoPlayer.prepare()
-                        exoPlayer.play()
-                    }) { Text("Retry") }
-                    TextButton(onClick = onClose) { Text("Close") }
+        if (!isFloatingMinimized) {
+            playbackError?.let { errMsg ->
+                GlassmorphicSurface(
+                    cornerRadius = 24.dp,
+                    contentPadding = 18.dp,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp)
+                ) {
+                    Text("Playback Issue", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Spacer(Modifier.height(6.dp))
+                    Text(errMsg, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = {
+                            playbackError = null
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                        }) { Text("Retry") }
+                        TextButton(onClick = onClose) { Text("Close") }
+                    }
                 }
             }
         }
 
         // Gesture Live HUD Overlay (Brightness / Volume / Seek / Double-Tap)
-        if (gestureHud != ActiveGestureHud.NONE && !isInPip) {
+        if (gestureHud != ActiveGestureHud.NONE && !isInPip && !isFloatingMinimized) {
             GlassmorphicSurface(
                 cornerRadius = 22.dp,
                 contentPadding = 14.dp,
@@ -813,7 +931,7 @@ fun VideoPlayerScreen(
         }
 
         // Locked Screen Unlock Button
-        if (isLocked && controlsVisible && !isInPip) {
+        if (isLocked && controlsVisible && !isInPip && !isFloatingMinimized) {
             GlassCircleIconButton(
                 onClick = { isLocked = false },
                 isHighlighted = true,
@@ -829,7 +947,7 @@ fun VideoPlayerScreen(
 
         // Frosted Glass Video Player HUD Controls
         AnimatedVisibility(
-            visible = controlsVisible && !isLocked && !isInPip,
+            visible = controlsVisible && !isLocked && !isInPip && !isFloatingMinimized,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -894,6 +1012,34 @@ fun VideoPlayerScreen(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (video.isOnline) {
+                                IconButton(
+                                    onClick = { onDownloadVideo(video) },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("video_player_download_button")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Download,
+                                        contentDescription = "Download video or audio",
+                                        tint = primary
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (!isPro) {
+                                        onRequestPro("Floating Video Player is a Pro feature 👑")
+                                    } else {
+                                        onToggleFloatingMinimized(true)
+                                    }
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize().testTag("video_float_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.BrandingWatermark,
+                                    contentDescription = "Floating mini player",
+                                    tint = if (isPro) Color.White else Color.White.copy(alpha = 0.65f)
+                                )
+                            }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
                                 IconButton(
                                     onClick = {
@@ -1153,6 +1299,26 @@ fun VideoPlayerScreen(
                                 label = if (isMuted) "Muted" else "Audio",
                                 active = isMuted,
                                 onClick = { isMuted = !isMuted }
+                            )
+                        }
+                        if (video.isOnline) {
+                            item {
+                                VideoFeaturePill(
+                                    icon = Icons.Rounded.Download,
+                                    label = "Download",
+                                    active = true,
+                                    onClick = { onDownloadVideo(video) }
+                                )
+                            }
+                        }
+                        item {
+                            VideoFeaturePill(
+                                icon = Icons.Rounded.BrandingWatermark,
+                                label = if (isPro) "Float" else "Float 👑",
+                                onClick = {
+                                    if (!isPro) onRequestPro("Floating Mini Video Player is a Pro feature 👑")
+                                    else onToggleFloatingMinimized(true)
+                                }
                             )
                         }
                         if (!useYouTubeEmbed && onPlayVideoInBackgroundAudio != null) {
@@ -1508,6 +1674,46 @@ fun VideoPlayerScreen(
                         )
                     }
                 }
+
+                if (externalSubtitleUri != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (isPro) "Subtitle Sync: ${"%.2f".format(subtitleSyncOffsetMs / 1000f)}s"
+                            else "Subtitle Sync 👑",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isPro) {
+                                        showTracksSheet = false
+                                        onRequestPro("Subtitle Synchronization is a Pro feature 👑")
+                                    } else {
+                                        val next = (subtitleSyncOffsetMs - 250L).coerceIn(-5000L, 5000L)
+                                        subtitleSyncOffsetMs = next
+                                        externalSubtitleUri?.let { attachExternalSubtitle(it, next) }
+                                    }
+                                }
+                            ) { Text("-0.25s") }
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isPro) {
+                                        showTracksSheet = false
+                                        onRequestPro("Subtitle Synchronization is a Pro feature 👑")
+                                    } else {
+                                        val next = (subtitleSyncOffsetMs + 250L).coerceIn(-5000L, 5000L)
+                                        subtitleSyncOffsetMs = next
+                                        externalSubtitleUri?.let { attachExternalSubtitle(it, next) }
+                                    }
+                                }
+                            ) { Text("+0.25s") }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1630,6 +1836,35 @@ internal fun detectSubtitleMimeType(uriString: String): String {
         clean.endsWith(".ttml") || clean.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
         else -> MimeTypes.APPLICATION_SUBRIP
     }
+}
+
+private fun createTimeShiftedSubtitleFile(context: Context, sourceUri: Uri, offsetMs: Long): Uri? {
+    return runCatching {
+        val rawText = context.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
+            ?: return null
+        val pattern = Regex("(\\d{2}:)?(\\d{2}):(\\d{2})([,.])(\\d{3})")
+        val shifted = pattern.replace(rawText) { match ->
+            val hasHours = match.groupValues[1].isNotEmpty()
+            val h = match.groupValues[1].trimEnd(':').toLongOrNull() ?: 0L
+            val m = match.groupValues[2].toLongOrNull() ?: 0L
+            val s = match.groupValues[3].toLongOrNull() ?: 0L
+            val sep = match.groupValues[4]
+            val ms = match.groupValues[5].toLongOrNull() ?: 0L
+            val total = ((h * 3600L + m * 60L + s) * 1000L + ms + offsetMs).coerceAtLeast(0L)
+            val nh = total / 3_600_000L
+            val nm = (total % 3_600_000L) / 60_000L
+            val ns = (total % 60_000L) / 1000L
+            val nms = total % 1000L
+            if (hasHours) {
+                "%02d:%02d:%02d%s%03d".format(nh, nm, ns, sep, nms)
+            } else {
+                "%02d:%02d%s%03d".format(nm, ns, sep, nms)
+            }
+        }
+        val outFile = File(context.cacheDir, "shifted_subtitle_${System.currentTimeMillis()}.srt")
+        outFile.writeText(shifted)
+        Uri.fromFile(outFile)
+    }.getOrNull()
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)

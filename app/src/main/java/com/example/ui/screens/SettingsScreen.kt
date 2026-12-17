@@ -79,6 +79,7 @@ import com.example.BuildConfig
 import com.example.data.local.ExcludedFolderEntity
 import com.example.data.local.UserPreferences
 import com.example.model.DynamicIslandStyle
+import com.example.model.EQ_BAND_LABELS
 import com.example.model.EqPreset
 import com.example.model.RingLightAction
 import com.example.model.RingLightTheme
@@ -119,6 +120,9 @@ fun SettingsScreen(
     onSelectTheme: (String) -> Unit,
     onSetAppearance: (ThemeAppearanceMode) -> Unit,
     onSetCustomAccent: (Long?) -> Unit,
+    onPickCustomPlayerBackground: () -> Unit = {},
+    onResetCustomPlayerBackground: () -> Unit = {},
+    onSelectCustomAppIcon: (String) -> Unit = {},
     onSetDynamicIslandOverlay: (Boolean) -> Unit,
     onSetDynamicIslandInApp: (Boolean) -> Unit,
     onSelectDynamicIslandStyle: (DynamicIslandStyle) -> Unit,
@@ -168,17 +172,30 @@ fun SettingsScreen(
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var editingGestureSlot by remember { mutableStateOf<String?>(null) }
 
-    var crossfadeSec by remember(prefs.crossfadeSeconds) { mutableIntStateOf(prefs.crossfadeSeconds) }
+    var crossfadeSec by remember(prefs.crossfadeSeconds, isPro) {
+        mutableIntStateOf(if (isPro) prefs.crossfadeSeconds else 0)
+    }
     var balance by remember(prefs.stereoBalance) { mutableFloatStateOf(prefs.stereoBalance) }
-    var speed by remember(prefs.playbackSpeed) { mutableFloatStateOf(prefs.playbackSpeed) }
+    var speed by remember(prefs.playbackSpeed, isPro) {
+        mutableFloatStateOf(if (isPro) prefs.playbackSpeed else prefs.playbackSpeed.coerceIn(0.5f, 2.0f))
+    }
     var pitch by remember(prefs.playbackPitch) { mutableFloatStateOf(prefs.playbackPitch) }
-    var eqBands by remember(prefs.eqBandsDb) {
+    var eqBands by remember(prefs.eqBandsDb, isPro) {
         mutableStateOf(
-            if (prefs.eqBandsDb.size >= 5) prefs.eqBandsDb.take(5) else listOf(0f, 0f, 0f, 0f, 0f)
+            if (isPro) {
+                List(10) { idx -> prefs.eqBandsDb.getOrElse(idx) { 0f } }
+            } else {
+                val safePreset = if (prefs.eqPreset in FREE_EQ_PRESETS) prefs.eqPreset else EqPreset.FLAT
+                safePreset.bandsDb
+            }
         )
     }
-    var bassBoost by remember(prefs.bassBoostStrength) { mutableIntStateOf(prefs.bassBoostStrength) }
-    var virtualizer by remember(prefs.virtualizerStrength) { mutableIntStateOf(prefs.virtualizerStrength) }
+    var bassBoost by remember(prefs.bassBoostStrength, isPro) {
+        mutableIntStateOf(if (isPro) prefs.bassBoostStrength else 0)
+    }
+    var virtualizer by remember(prefs.virtualizerStrength, isPro) {
+        mutableIntStateOf(if (isPro) prefs.virtualizerStrength else 0)
+    }
     var ringX by remember(prefs.ringLightXFraction) { mutableFloatStateOf(prefs.ringLightXFraction) }
     var ringY by remember(prefs.ringLightYDp) { mutableFloatStateOf(prefs.ringLightYDp) }
     var ringSize by remember(prefs.ringLightSizeDp) { mutableFloatStateOf(prefs.ringLightSizeDp) }
@@ -306,7 +323,7 @@ fun SettingsScreen(
 
                 SettingsToggle(
                     label = if (isPro) "Gapless Playback" else "Gapless Playback 👑",
-                    checked = prefs.gaplessEnabled,
+                    checked = isPro && prefs.gaplessEnabled,
                     onCheckedChange = {
                         if (!isPro) onOpenGoPro("Gapless Playback is a Pro feature 👑")
                         else onUpdateAudioSettings(null, null, null, it, null, null, null)
@@ -314,7 +331,7 @@ fun SettingsScreen(
                 )
                 SettingsToggle(
                     label = if (isPro) "Volume Normalization" else "Volume Normalization 👑",
-                    checked = prefs.volumeNormalization,
+                    checked = isPro && prefs.volumeNormalization,
                     onCheckedChange = {
                         if (!isPro) onOpenGoPro("Smart Volume Normalization is a Pro feature 👑")
                         else onUpdateAudioSettings(null, null, null, null, null, it, null)
@@ -416,17 +433,16 @@ fun SettingsScreen(
             }
         }
 
-        // 5-Band Hardware Equalizer, Bass Boost & 3D Surround
+        // 10-Band Audio Equalizer, Bass Boost & 3D Surround
         item {
             val primary = MaterialTheme.colorScheme.primary
-            val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = primary)
-                    Text("5-Band Equalizer & Bass Boost", style = MaterialTheme.typography.titleMedium)
+                    Text("10-Band Equalizer & Bass Boost", style = MaterialTheme.typography.titleMedium)
                 }
                 SettingsToggle(
                     label = "Enable Equalizer & Bass Boost",
@@ -459,39 +475,53 @@ fun SettingsScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                bandLabels.forEachIndexed { idx, freqLabel ->
-                    val bandDb = eqBands.getOrElse(idx) { 0f }
+                Text(
+                    if (isPro) "10-Band Graphic Sliders (31 Hz – 16 kHz)" else "10-Band Custom Sliders 👑",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(Modifier.height(6.dp))
+                EQ_BAND_LABELS.chunked(2).forEachIndexed { rowIdx, pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(if (isPro) freqLabel else "$freqLabel 👑", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = "${if (bandDb >= 0f) "+" else ""}${"%.1f".format(bandDb)} dB",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = primary
-                        )
+                        pair.forEachIndexed { colOffset, freqLabel ->
+                            val idx = rowIdx * 2 + colOffset
+                            val bandDb = eqBands.getOrElse(idx) { 0f }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("${freqLabel}Hz", style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        "${if (bandDb >= 0f) "+" else ""}${"%.1f".format(bandDb)}dB",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = primary
+                                    )
+                                }
+                                Slider(
+                                    value = bandDb,
+                                    onValueChange = { newVal ->
+                                        if (!isPro) {
+                                            onOpenGoPro("10-Band Custom Equalizer requires Pro 👑")
+                                        } else {
+                                            val updated = eqBands.toMutableList()
+                                            updated[idx] = newVal
+                                            eqBands = updated
+                                        }
+                                    },
+                                    onValueChangeFinished = {
+                                        if (isPro) {
+                                            onUpdateEqualizer(true, EqPreset.CUSTOM, eqBands, null, null)
+                                        }
+                                    },
+                                    valueRange = -12f..12f,
+                                    enabled = prefs.eqEnabled && isPro
+                                )
+                            }
+                        }
                     }
-                    Slider(
-                        value = bandDb,
-                        onValueChange = { newVal ->
-                            if (!isPro) {
-                                onOpenGoPro("Custom Equalizer Band Sliders require Pro 👑")
-                            } else {
-                                val updated = eqBands.toMutableList()
-                                updated[idx] = newVal
-                                eqBands = updated
-                            }
-                        },
-                        onValueChangeFinished = {
-                            if (isPro) {
-                                onUpdateEqualizer(true, EqPreset.CUSTOM, eqBands, null, null)
-                            }
-                        },
-                        valueRange = -12f..12f,
-                        enabled = prefs.eqEnabled && isPro
-                    )
                 }
 
                 Spacer(Modifier.height(4.dp))
@@ -609,8 +639,13 @@ fun SettingsScreen(
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(sleepOptions) { (minutes, label) ->
+                        val isSelected = if (minutes == 0) {
+                            sleepTimerRemainingMs == 0L && prefs.sleepTimerPresetMinutes == 0
+                        } else {
+                            prefs.sleepTimerPresetMinutes == minutes && (sleepTimerRemainingMs > 0L || minutes == -1)
+                        }
                         FilterChip(
-                            selected = minutes == 0 && sleepTimerRemainingMs == 0L,
+                            selected = isSelected,
                             onClick = { onSetSleepTimer(minutes) },
                             label = { Text(label) },
                             modifier = Modifier.testTag("sleep_chip_$minutes")
@@ -727,6 +762,61 @@ fun SettingsScreen(
                                 maxLines = 1
                             )
                         }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    if (isPro) "Custom Player Background" else "Custom Player Background 👑",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            if (!isPro) onOpenGoPro("Custom Player Background is a Pro feature 👑")
+                            else onPickCustomPlayerBackground()
+                        },
+                        modifier = Modifier.weight(1f).testTag("pick_custom_bg_button")
+                    ) {
+                        Text(if (prefs.customPlayerBackgroundUri.isBlank()) "Choose Photo" else "Change Photo")
+                    }
+                    if (isPro && prefs.customPlayerBackgroundUri.isNotBlank()) {
+                        TextButton(onClick = onResetCustomPlayerBackground) {
+                            Text("Reset")
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (isPro) "Custom App Launcher Icon" else "Custom App Launcher Icon 👑",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(Modifier.height(6.dp))
+                val iconChoices = listOf(
+                    "default" to "Neon Disc",
+                    "gold" to "Royal Gold",
+                    "wave" to "Cyan Wave"
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(iconChoices) { (iconId, iconLabel) ->
+                        val isProIcon = iconId != "default"
+                        FilterChip(
+                            selected = prefs.customAppIconId == iconId,
+                            onClick = {
+                                if (isProIcon && !isPro) {
+                                    onOpenGoPro("Custom App Icons are a Pro feature 👑")
+                                } else {
+                                    onSelectCustomAppIcon(iconId)
+                                }
+                            },
+                            label = { Text(if (isProIcon && !isPro) "$iconLabel 👑" else iconLabel) },
+                            modifier = Modifier.testTag("app_icon_$iconId")
+                        )
                     }
                 }
             }
@@ -1277,7 +1367,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Version 1.0 • Developed by Shubham Kumar.\nAll-in-one offline & online music player featuring iOS Dynamic Island styles, synced LRC lyrics, crossfade audio engine, and background foreground playback.",
+                    "Version ${BuildConfig.VERSION_NAME} • Developed by Shubham Kumar.\nAll-in-one offline & online music & video player featuring iOS Dynamic Island styles, 10-band equalizer, synced LRC lyrics, crossfade audio engine, and background foreground playback.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

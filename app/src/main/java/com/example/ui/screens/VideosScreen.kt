@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.IosShare
@@ -109,6 +110,7 @@ fun VideosScreen(
     onPlayVideos: (List<VideoItem>, Int) -> Unit,
     onToggleFavoriteVideo: (VideoItem) -> Unit,
     onShareVideo: (VideoItem) -> Unit,
+    onDownloadVideo: (VideoItem) -> Unit = {},
     onDeleteVideo: (VideoItem) -> Unit,
     onClearVideoHistory: () -> Unit,
     isPro: Boolean = false,
@@ -122,12 +124,6 @@ fun VideosScreen(
     var confirmDeleteVideo by remember { mutableStateOf<VideoItem?>(null) }
 
     val progressMap = remember(progressList) { progressList.associateBy { it.videoId } }
-
-    LaunchedEffect(Unit, hasVideoPermission) {
-        if (hasVideoPermission) {
-            onRescanVideos()
-        }
-    }
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == VideosSectionTab.ONLINE) {
@@ -300,6 +296,7 @@ fun VideosScreen(
                                 onPlay = { onPlayVideos(filteredOfflineVideos, idx) },
                                 onToggleFavorite = { onToggleFavoriteVideo(video) },
                                 onShare = { onShareVideo(video) },
+                                onDownload = { onDownloadVideo(video) },
                                 onInfo = { infoDialogVideo = video }
                             )
                         }
@@ -361,6 +358,7 @@ fun VideosScreen(
                                     onPlay = { onPlayVideos(activeResult.data, idx) },
                                     onToggleFavorite = { onToggleFavoriteVideo(video) },
                                     onShare = { onShareVideo(video) },
+                                    onDownload = { onDownloadVideo(video) },
                                     onInfo = { infoDialogVideo = video }
                                 )
                             }
@@ -390,6 +388,7 @@ fun VideosScreen(
                                 onPlay = { onPlayVideos(allHistoryVideos, idx) },
                                 onToggleFavorite = { onToggleFavoriteVideo(video) },
                                 onShare = { onShareVideo(video) },
+                                onDownload = { onDownloadVideo(video) },
                                 onInfo = { infoDialogVideo = video }
                             )
                         }
@@ -420,6 +419,7 @@ fun VideosScreen(
                                 onPlay = { onPlayVideos(favoriteVideos, idx) },
                                 onToggleFavorite = { onToggleFavoriteVideo(video) },
                                 onShare = { onShareVideo(video) },
+                                onDownload = { onDownloadVideo(video) },
                                 onInfo = { infoDialogVideo = video }
                             )
                         }
@@ -529,6 +529,19 @@ fun VideosScreen(
                             Text("Share")
                         }
                     }
+                    if (video.isOnline) {
+                        Button(
+                            onClick = {
+                                infoDialogVideo = null
+                                onDownloadVideo(video)
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("video_info_download_button")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Download Video / Audio (Quality & Size)")
+                        }
+                    }
                     Button(
                         onClick = {
                             infoDialogVideo = null
@@ -605,6 +618,7 @@ private fun VideoItemCard(
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
     onShare: () -> Unit,
+    onDownload: () -> Unit,
     onInfo: () -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -751,6 +765,20 @@ private fun VideoItemCard(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (video.isOnline) {
+                IconButton(
+                    onClick = onDownload,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("video_download_${video.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Download video or audio",
+                        tint = primary
+                    )
+                }
+            }
             IconButton(
                 onClick = onToggleFavorite,
                 modifier = Modifier.minimumInteractiveComponentSize()

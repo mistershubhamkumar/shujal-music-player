@@ -71,11 +71,14 @@ class ShujalMusicUnitTest {
     }
 
     @Test
-    fun userPreferences_defaultsAreCleanWithCrossfade() {
+    fun userPreferences_defaultsAreCleanForFreeUsers() {
         val prefs = UserPreferences()
         assertEquals("classic_mist", prefs.themeId)
         assertEquals(com.example.model.ThemeAppearanceMode.LIGHT, prefs.appearanceMode)
-        assertEquals(3, prefs.crossfadeSeconds)
+        assertEquals(0, prefs.crossfadeSeconds)
+        assertFalse(prefs.gaplessEnabled)
+        assertFalse(prefs.volumeNormalization)
+        assertFalse(prefs.dynamicIslandOverlayEnabled)
         assertFalse(prefs.onboardingPermissionsDone)
     }
 
@@ -212,11 +215,50 @@ class ShujalMusicUnitTest {
         val prefs = UserPreferences()
         assertFalse(prefs.eqEnabled)
         assertEquals(com.example.model.EqPreset.FLAT, prefs.eqPreset)
-        assertEquals(5, prefs.eqBandsDb.size)
+        assertEquals(10, prefs.eqBandsDb.size)
         assertEquals(0, prefs.bassBoostStrength)
         assertEquals(0, prefs.virtualizerStrength)
         assertTrue(com.example.model.EqPreset.entries.size >= 10)
+        assertTrue(com.example.model.EqPreset.entries.all { it.bandsDb.size == 10 })
         assertTrue(com.example.model.EqPreset.BASS_BOOST.bandsDb[0] > 0f)
+    }
+
+    @Test
+    fun audioProcessor_tenBandEqBoostsSignalWithoutClippingArtifacts() {
+        val processor = com.example.player.BalanceAndNormalizationAudioProcessor()
+        processor.configure(
+            androidx.media3.common.audio.AudioProcessor.AudioFormat(
+                44100,
+                2,
+                androidx.media3.common.C.ENCODING_PCM_16BIT
+            )
+        )
+        processor.flush()
+        processor.updateEqSettings(
+            enabled = true,
+            bandsDb = listOf(8f, 6f, 2f, 0f, 0f, 0f, 0f, 2f, 4f, 5f)
+        )
+
+        val frames = 256
+        val input = java.nio.ByteBuffer.allocateDirect(frames * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until frames) {
+            val sample = (kotlin.math.sin(2.0 * kotlin.math.PI * 60.0 * i / 44100.0) * 6000.0)
+                .toInt()
+                .toShort()
+            input.putShort(sample)
+            input.putShort(sample)
+        }
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output
+        assertEquals(frames * 4, output.remaining())
+        var peakOut = 0
+        while (output.remaining() >= 2) {
+            val v = kotlin.math.abs(output.short.toInt())
+            if (v > peakOut) peakOut = v
+        }
+        assertTrue("Expected boosted 60Hz output peak above 6000, got $peakOut", peakOut > 6200)
     }
 
     @Test
@@ -406,6 +448,59 @@ class ShujalMusicUnitTest {
         assertTrue(com.example.data.network.AppUpdateChecker.isNewerVersion(2, "1.0.1", 1, "1.0"))
         assertFalse(com.example.data.network.AppUpdateChecker.isNewerVersion(1, "1.0", 1, "1.0"))
         assertTrue(com.example.data.network.AppUpdateChecker.isNewerVersion(0, "1.2.0", 1, "1.1.9"))
+    }
+
+    @Test
+    fun proLicenseManager_normalizesLookalikeCharactersInUnlockCode() {
+        val secret = "TEST_ADMIN_SECRET_2026"
+        val reqId = com.example.pro.ProLicenseManager.computeRequestIdFromSeed("seed-crockford")
+        val generated = com.example.pro.ProLicenseManager.generateUnlockCode(
+            secret = secret,
+            requestId = reqId,
+            plan = com.example.pro.ProPlan.LIFETIME
+        )
+        val withLookalikes = generated.lowercase()
+            .replace('0', 'o')
+            .replace('1', 'i')
+        val res = com.example.pro.ProLicenseManager.verifyUnlockCode(
+            code = withLookalikes,
+            requestId = reqId,
+            secret = secret
+        )
+        assertTrue(res is com.example.pro.ProVerificationResult.ValidLifetime)
+    }
+
+    @Test
+    fun videoDownloadOption_reportsSizeAndHdGateCorrectly() {
+        val hd = com.example.data.network.VideoDownloadOption(
+            id = "hd1",
+            label = "1080p MP4",
+            qualityLabel = "1080p Full HD",
+            formatLabel = "MP4",
+            isAudioOnly = false,
+            url = "https://example.com/1080.mp4",
+            mimeType = "video/mp4",
+            fileExt = "mp4",
+            sizeBytes = 25L * 1_048_576L,
+            heightPx = 1080
+        )
+        assertTrue(hd.isHd720Plus)
+        assertEquals("25.0 MB", hd.formattedSize)
+
+        val sd = hd.copy(id = "sd1", qualityLabel = "360p", heightPx = 360, sizeBytes = 8L * 1_048_576L)
+        assertFalse(sd.isHd720Plus)
+        assertEquals("8.0 MB", sd.formattedSize)
+
+        val audio = hd.copy(
+            id = "m4a1",
+            qualityLabel = "128 kbps",
+            formatLabel = "M4A Audio",
+            isAudioOnly = true,
+            heightPx = 0,
+            sizeBytes = 0L
+        )
+        assertFalse(audio.isHd720Plus)
+        assertEquals("Size auto", audio.formattedSize)
     }
 }
 

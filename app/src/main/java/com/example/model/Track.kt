@@ -150,15 +150,18 @@ enum class RingLightAction(val label: String) {
     NONE("No Action")
 }
 
+val EQ_BAND_FREQUENCIES_HZ = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+val EQ_BAND_LABELS = listOf("31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K")
+
 enum class EqPreset(val label: String, val bandsDb: List<Float>) {
-    FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f)),
-    BASS_BOOST("Bass Boost", listOf(6.5f, 4.5f, 0.5f, 1.0f, 2.0f)),
-    BOLLYWOOD("Bollywood", listOf(4.0f, 2.5f, 3.5f, 2.0f, 4.5f)),
-    POP("Pop", listOf(-1.0f, 2.5f, 4.0f, 2.0f, -1.5f)),
-    ROCK("Rock", listOf(4.5f, 2.0f, -1.5f, 2.5f, 5.0f)),
-    DANCE("Dance / Club", listOf(5.5f, 3.0f, 0.0f, 3.5f, 4.5f)),
-    CLASSICAL("Classical", listOf(3.0f, 2.0f, -1.0f, 2.5f, 4.0f)),
-    JAZZ("Jazz & Acoustic", listOf(2.5f, 1.5f, -1.0f, 3.0f, 3.5f)),
-    HIP_HOP("Hip-Hop / Desi", listOf(6.0f, 4.0f, -0.5f, 1.5f, 3.5f)),
-    CUSTOM("Custom", listOf(0f, 0f, 0f, 0f, 0f))
+    FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
+    BASS_BOOST("Bass Boost", listOf(7.0f, 6.0f, 4.5f, 2.5f, 0.5f, 0f, 0.5f, 1.0f, 1.5f, 2.0f)),
+    BOLLYWOOD("Bollywood", listOf(4.5f, 3.5f, 2.5f, 2.0f, 3.0f, 3.5f, 2.5f, 2.0f, 3.5f, 4.5f)),
+    POP("Pop", listOf(-1.5f, -0.5f, 1.5f, 3.0f, 4.0f, 3.5f, 2.0f, 0.5f, -1.0f, -1.5f)),
+    ROCK("Rock", listOf(5.0f, 4.0f, 2.5f, 0.5f, -1.5f, -1.0f, 1.5f, 3.0f, 4.5f, 5.0f)),
+    DANCE("Dance / Club", listOf(6.0f, 5.0f, 3.5f, 1.5f, 0f, 0.5f, 2.5f, 4.0f, 4.5f, 4.0f)),
+    CLASSICAL("Classical", listOf(3.5f, 3.0f, 2.0f, 0.5f, -1.0f, -0.5f, 1.5f, 3.0f, 3.5f, 4.0f)),
+    JAZZ("Jazz & Acoustic", listOf(3.0f, 2.0f, 1.5f, 0.5f, -1.0f, 0.5f, 2.5f, 3.0f, 3.5f, 3.0f)),
+    HIP_HOP("Hip-Hop / Desi", listOf(6.5f, 5.5f, 4.0f, 2.0f, 0f, -0.5f, 1.0f, 2.0f, 3.0f, 3.5f)),
+    CUSTOM("Custom", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f))
 }

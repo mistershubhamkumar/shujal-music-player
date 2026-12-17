@@ -1,7 +1,15 @@
 package com.example.data.network
 
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import com.example.model.VideoItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -9,8 +17,26 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+
+data class VideoDownloadOption(
+    val id: String,
+    val label: String,
+    val qualityLabel: String,
+    val formatLabel: String,
+    val isAudioOnly: Boolean,
+    val url: String,
+    val mimeType: String,
+    val fileExt: String,
+    val sizeBytes: Long = 0L,
+    val heightPx: Int = 0
+) {
+    val isHd720Plus: Boolean get() = !isAudioOnly && heightPx >= 720
+    val formattedSize: String
+        get() = if (sizeBytes > 0L) OnlineVideoRepository.formatBytes(sizeBytes) else "Size auto"
+}
 
 class OnlineVideoRepository {
 
@@ -365,5 +391,325 @@ class OnlineVideoRepository {
             folderPath = "Direct URL",
             isOnline = true
         )
+    }
+
+    private fun probeContentLength(url: String): Long {
+        if (!url.startsWith("http")) return 0L
+        runCatching {
+            val headReq = Request.Builder().url(url).head().build()
+            client.newCall(headReq).execute().use { resp ->
+                val len = resp.header("Content-Length")?.toLongOrNull() ?: 0L
+                if (len > 0L) return len
+            }
+        }
+        return runCatching {
+            val rangeReq = Request.Builder().url(url).header("Range", "bytes=0-0").build()
+            client.newCall(rangeReq).execute().use { resp ->
+                val cr = resp.header("Content-Range").orEmpty() // e.g. bytes 0-0/1234567
+                cr.substringAfterLast('/', "").trim().toLongOrNull()
+                    ?: (resp.header("Content-Length")?.toLongOrNull() ?: 0L)
+            }
+        }.getOrDefault(0L)
+    }
+
+    suspend fun fetchDownloadOptions(video: VideoItem): Result<List<VideoDownloadOption>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val candidates = mutableListOf<VideoDownloadOption>()
+            val ytId = video.youtubeId
+            if (!ytId.isNullOrBlank()) {
+                for (mirror in pipedMirrors) {
+                    val fetched = runCatching {
+                        val req = Request.Builder().url("$mirror/streams/$ytId").build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use emptyList<VideoDownloadOption>()
+                            val json = JSONObject(resp.body?.string().orEmpty())
+                            val durationSec = json.optLong("duration", video.durationMs / 1000L).coerceAtLeast(1L)
+                            val list = mutableListOf<VideoDownloadOption>()
+
+                            val vStreams = json.optJSONArray("videoStreams")
+                            if (vStreams != null) {
+                                for (i in 0 until vStreams.length()) {
+                                    val s = vStreams.optJSONObject(i) ?: continue
+                                    val videoOnly = s.optBoolean("videoOnly", true)
+                                    val url = s.optString("url")
+                                    if (videoOnly || !url.startsWith("http")) continue
+                                    val quality = s.optString("quality").ifBlank { "360p" }
+                                    val height = quality.filter { it.isDigit() }.toIntOrNull() ?: 360
+                                    val mime = s.optString("mimeType").substringBefore(";").ifBlank { "video/mp4" }
+                                    val ext = if (mime.contains("webm")) "webm" else "mp4"
+                                    val bitrate = s.optLong("bitrate", 0L)
+                                    var size = s.optLong("contentLength", 0L)
+                                    if (size <= 0L && bitrate > 0L) {
+                                        size = (bitrate * durationSec) / 8L
+                                    }
+                                    list += VideoDownloadOption(
+                                        id = "v_${height}_$i",
+                                        label = "$quality ${ext.uppercase()} Video",
+                                        qualityLabel = quality,
+                                        formatLabel = ext.uppercase(),
+                                        isAudioOnly = false,
+                                        url = url,
+                                        mimeType = mime,
+                                        fileExt = ext,
+                                        sizeBytes = size,
+                                        heightPx = height
+                                    )
+                                }
+                            }
+
+                            val aStreams = json.optJSONArray("audioStreams")
+                            if (aStreams != null) {
+                                for (i in 0 until aStreams.length()) {
+                                    val s = aStreams.optJSONObject(i) ?: continue
+                                    val url = s.optString("url")
+                                    if (!url.startsWith("http")) continue
+                                    val bitrate = s.optLong("bitrate", 0L)
+                                    val kbps = (bitrate / 1000L).toInt().coerceAtLeast(64)
+                                    val mime = s.optString("mimeType").substringBefore(";").ifBlank { "audio/mp4" }
+                                    val ext = if (mime.contains("webm")) "webm" else "m4a"
+                                    var size = s.optLong("contentLength", 0L)
+                                    if (size <= 0L && bitrate > 0L) {
+                                        size = (bitrate * durationSec) / 8L
+                                    }
+                                    list += VideoDownloadOption(
+                                        id = "a_${kbps}_$i",
+                                        label = "Audio ${kbps}kbps (${ext.uppercase()})",
+                                        qualityLabel = "${kbps} kbps",
+                                        formatLabel = ext.uppercase(),
+                                        isAudioOnly = true,
+                                        url = url,
+                                        mimeType = mime,
+                                        fileExt = ext,
+                                        sizeBytes = size,
+                                        heightPx = kbps
+                                    )
+                                }
+                            }
+                            list
+                        }
+                    }.getOrNull().orEmpty()
+                    if (fetched.isNotEmpty()) {
+                        candidates += fetched
+                        break
+                    }
+                }
+
+                if (candidates.isEmpty()) {
+                    for (mirror in invidiousMirrors) {
+                        val fetched = runCatching {
+                            val req = Request.Builder().url("$mirror/api/v1/videos/$ytId").build()
+                            client.newCall(req).execute().use { resp ->
+                                if (!resp.isSuccessful) return@use emptyList<VideoDownloadOption>()
+                                val json = JSONObject(resp.body?.string().orEmpty())
+                                val durationSec = json.optLong("lengthSeconds", video.durationMs / 1000L).coerceAtLeast(1L)
+                                val list = mutableListOf<VideoDownloadOption>()
+                                val formats = json.optJSONArray("formatStreams")
+                                if (formats != null) {
+                                    for (i in 0 until formats.length()) {
+                                        val f = formats.optJSONObject(i) ?: continue
+                                        val url = f.optString("url")
+                                        if (!url.startsWith("http")) continue
+                                        val quality = f.optString("qualityLabel").ifBlank { "360p" }
+                                        val height = quality.filter { it.isDigit() }.toIntOrNull() ?: 360
+                                        val ext = f.optString("container").ifBlank { "mp4" }.lowercase()
+                                        val mime = if (ext == "webm") "video/webm" else "video/mp4"
+                                        val clen = f.optString("clen").toLongOrNull() ?: 0L
+                                        val bitrate = f.optString("bitrate").toLongOrNull() ?: 0L
+                                        val size = if (clen > 0L) clen else if (bitrate > 0L) (bitrate * durationSec) / 8L else 0L
+                                        list += VideoDownloadOption(
+                                            id = "iv_${height}_$i",
+                                            label = "$quality ${ext.uppercase()} Video",
+                                            qualityLabel = quality,
+                                            formatLabel = ext.uppercase(),
+                                            isAudioOnly = false,
+                                            url = url,
+                                            mimeType = mime,
+                                            fileExt = ext,
+                                            sizeBytes = size,
+                                            heightPx = height
+                                        )
+                                    }
+                                }
+                                val adaptive = json.optJSONArray("adaptiveFormats")
+                                if (adaptive != null) {
+                                    for (i in 0 until adaptive.length()) {
+                                        val f = adaptive.optJSONObject(i) ?: continue
+                                        val type = f.optString("type")
+                                        val url = f.optString("url")
+                                        if (!type.startsWith("audio/") || !url.startsWith("http")) continue
+                                        val bitrate = f.optString("bitrate").toLongOrNull() ?: 0L
+                                        val kbps = (bitrate / 1000L).toInt().coerceAtLeast(64)
+                                        val ext = if (type.contains("webm")) "webm" else "m4a"
+                                        val mime = type.substringBefore(";").ifBlank { "audio/mp4" }
+                                        val clen = f.optString("clen").toLongOrNull() ?: 0L
+                                        val size = if (clen > 0L) clen else if (bitrate > 0L) (bitrate * durationSec) / 8L else 0L
+                                        list += VideoDownloadOption(
+                                            id = "ia_${kbps}_$i",
+                                            label = "Audio ${kbps}kbps (${ext.uppercase()})",
+                                            qualityLabel = "${kbps} kbps",
+                                            formatLabel = ext.uppercase(),
+                                            isAudioOnly = true,
+                                            url = url,
+                                            mimeType = mime,
+                                            fileExt = ext,
+                                            sizeBytes = size,
+                                            heightPx = kbps
+                                        )
+                                    }
+                                }
+                                list
+                            }
+                        }.getOrNull().orEmpty()
+                        if (fetched.isNotEmpty()) {
+                            candidates += fetched
+                            break
+                        }
+                    }
+                }
+            } else if (video.uri.startsWith("http://") || video.uri.startsWith("https://")) {
+                if (!video.uri.contains(".m3u8", ignoreCase = true)) {
+                    val size = probeContentLength(video.uri)
+                    val ext = when {
+                        video.mimeType.contains("webm") -> "webm"
+                        video.mimeType.contains("matroska") -> "mkv"
+                        else -> "mp4"
+                    }
+                    candidates += VideoDownloadOption(
+                        id = "direct_video",
+                        label = "${video.resolutionLabel} ${ext.uppercase()} Video",
+                        qualityLabel = video.resolutionLabel,
+                        formatLabel = ext.uppercase(),
+                        isAudioOnly = false,
+                        url = video.uri,
+                        mimeType = video.mimeType,
+                        fileExt = ext,
+                        sizeBytes = size,
+                        heightPx = video.height.coerceAtLeast(480)
+                    )
+                }
+            }
+
+            require(candidates.isNotEmpty()) {
+                "No downloadable MP4/Audio streams available for this video right now."
+            }
+
+            val dedupedVideos = candidates.filter { !it.isAudioOnly }
+                .distinctBy { "${it.qualityLabel}_${it.formatLabel}" }
+                .sortedByDescending { it.heightPx }
+            val dedupedAudios = candidates.filter { it.isAudioOnly }
+                .distinctBy { "${it.heightPx}_${it.formatLabel}" }
+                .sortedByDescending { it.heightPx }
+                .take(4)
+
+            val combined = dedupedVideos + dedupedAudios
+            coroutineScope {
+                combined.map { opt ->
+                    async {
+                        if (opt.sizeBytes > 0L) opt
+                        else opt.copy(sizeBytes = probeContentLength(opt.url))
+                    }
+                }.awaitAll()
+            }
+        }
+    }
+
+    suspend fun downloadMediaWithProgress(
+        context: Context,
+        video: VideoItem,
+        option: VideoDownloadOption,
+        onProgress: (Float) -> Unit
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeTitle = video.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().take(48).ifBlank { "Shujal_Media" }
+            val suffix = if (option.isAudioOnly) "Audio_${option.qualityLabel.replace(" ", "")}" else option.qualityLabel
+            val fileName = "${safeTitle}_$suffix.${option.fileExt}"
+            val tempFile = File(context.cacheDir, "dl_${System.currentTimeMillis()}.${option.fileExt}")
+
+            try {
+                val req = Request.Builder().url(option.url).build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Download server returned HTTP ${resp.code}")
+                    val body = resp.body ?: error("Empty download response")
+                    val total = body.contentLength().takeIf { it > 0L } ?: option.sizeBytes
+                    var downloaded = 0L
+                    body.byteStream().use { input ->
+                        tempFile.outputStream().use { out ->
+                            val buf = ByteArray(16 * 1024)
+                            var lastEmit = 0L
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                out.write(buf, 0, read)
+                                downloaded += read
+                                if (total > 0L) {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastEmit >= 120L) {
+                                        lastEmit = now
+                                        onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                onProgress(1f)
+                require(tempFile.length() > 0L) { "Downloaded file was empty" }
+
+                val resolver = context.contentResolver
+                if (option.isAudioOnly) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Audio.Media.TITLE, "${video.title} (${option.qualityLabel})")
+                        put(MediaStore.Audio.Media.MIME_TYPE, option.mimeType)
+                        put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/ShujalPro")
+                            put(MediaStore.Audio.Media.IS_PENDING, 1)
+                        }
+                    }
+                    val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Could not save audio to Music/ShujalPro")
+                    resolver.openOutputStream(uri)?.use { out -> tempFile.inputStream().use { it.copyTo(out) } }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        resolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+                    }
+                    "Saved audio \"$fileName\" to Music/ShujalPro"
+                } else {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Video.Media.TITLE, "${video.title} (${option.qualityLabel})")
+                        put(MediaStore.Video.Media.MIME_TYPE, option.mimeType)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/ShujalVideos")
+                            put(MediaStore.Video.Media.IS_PENDING, 1)
+                        }
+                    }
+                    val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Could not save video to Movies/ShujalVideos")
+                    resolver.openOutputStream(uri)?.use { out -> tempFile.inputStream().use { it.copyTo(out) } }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                    }
+                    "Saved video \"$fileName\" to Movies/ShujalVideos"
+                }
+            } finally {
+                tempFile.delete()
+            }
+        }
+    }
+
+    companion object {
+        fun formatBytes(bytes: Long): String {
+            if (bytes <= 0L) return "0 B"
+            val kb = bytes / 1024.0
+            val mb = kb / 1024.0
+            val gb = mb / 1024.0
+            return when {
+                gb >= 1.0 -> "%.2f GB".format(gb)
+                mb >= 1.0 -> "%.1f MB".format(mb)
+                kb >= 1.0 -> "%.0f KB".format(kb)
+                else -> "$bytes B"
+            }
+        }
     }
 }

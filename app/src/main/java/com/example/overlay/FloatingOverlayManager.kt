@@ -247,8 +247,12 @@ class FloatingOverlayManager(
             setViewTreeSavedStateRegistryOwner(this@FloatingOverlayManager)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
-                ShujalMusicTheme(darkTheme = true) {
-                    val snapshot by PlaybackStateHolder.state.collectAsStateWithLifecycle()
+                val snapshot by PlaybackStateHolder.state.collectAsStateWithLifecycle()
+                ShujalMusicTheme(
+                    themeId = snapshot.themeId,
+                    appearanceMode = snapshot.appearanceMode,
+                    customAccentArgb = snapshot.customAccentArgb
+                ) {
                     val track = snapshot.currentTrack
                     if (track != null) {
                         DynamicIslandCapsule(
@@ -342,8 +346,12 @@ class FloatingOverlayManager(
             setViewTreeSavedStateRegistryOwner(this@FloatingOverlayManager)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
-                ShujalMusicTheme(darkTheme = true) {
-                    val snapshot by PlaybackStateHolder.state.collectAsStateWithLifecycle()
+                val snapshot by PlaybackStateHolder.state.collectAsStateWithLifecycle()
+                ShujalMusicTheme(
+                    themeId = snapshot.themeId,
+                    appearanceMode = snapshot.appearanceMode,
+                    customAccentArgb = snapshot.customAccentArgb
+                ) {
                     val track = snapshot.currentTrack
                     if (track != null) {
                         DynamicIslandBubble(
@@ -416,8 +424,12 @@ class FloatingOverlayManager(
             setViewTreeSavedStateRegistryOwner(this@FloatingOverlayManager)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
-                ShujalMusicTheme(darkTheme = true) {
-                    val snapshot by PlaybackStateHolder.state.collectAsStateWithLifecycle()
+                val snapshot by PlaybackStateHolder.state.collectAsStateWithLifecycle()
+                ShujalMusicTheme(
+                    themeId = snapshot.themeId,
+                    appearanceMode = snapshot.appearanceMode,
+                    customAccentArgb = snapshot.customAccentArgb
+                ) {
                     CameraRingLightGraphic(
                         theme = snapshot.ringLightTheme,
                         sizeDp = snapshot.ringLightSizeDp.dp,
@@ -466,8 +478,12 @@ class FloatingOverlayManager(
             setViewTreeSavedStateRegistryOwner(this@FloatingOverlayManager)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
-                ShujalMusicTheme(darkTheme = true) {
-                    val snapshot by PlaybackStateHolder.state.collectAsStateWithLifecycle()
+                val snapshot by PlaybackStateHolder.state.collectAsStateWithLifecycle()
+                ShujalMusicTheme(
+                    themeId = snapshot.themeId,
+                    appearanceMode = snapshot.appearanceMode,
+                    customAccentArgb = snapshot.customAccentArgb
+                ) {
                     Box(modifier = Modifier.padding(horizontal = 12.dp)) {
                         RingLightSongPopup(
                             track = snapshot.currentTrack,

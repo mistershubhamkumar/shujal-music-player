@@ -4,6 +4,7 @@ import com.example.model.DynamicIslandStyle
 import com.example.model.RepeatModeState
 import com.example.model.RingLightAction
 import com.example.model.RingLightTheme
+import com.example.model.ThemeAppearanceMode
 import com.example.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +25,7 @@ data class PlaybackSnapshot(
     val playbackPitch: Float = 1f,
     val sleepTimerRemainingMs: Long = 0L,
     val isAppInForeground: Boolean = true,
-    val overlayEnabled: Boolean = true,
+    val overlayEnabled: Boolean = false,
     val inAppIslandEnabled: Boolean = true,
     val islandStyle: DynamicIslandStyle = DynamicIslandStyle.CLASSIC_PILL,
     val islandAlwaysExtended: Boolean = false,
@@ -41,10 +42,19 @@ data class PlaybackSnapshot(
     val ringLightSwipeUpAction: RingLightAction = RingLightAction.VOLUME_UP,
     val ringLightSwipeDownAction: RingLightAction = RingLightAction.VOLUME_DOWN,
     val overlayDismissedForTrackId: String? = null,
+    val themeId: String = "classic_mist",
+    val appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.LIGHT,
+    val customAccentArgb: Long? = null,
     val visualizerLevels: List<Float> = List(24) { 0.15f }
 )
 
 object PlaybackStateHolder {
+    @Volatile
+    var isVideoPlayingForPip: Boolean = false
+
+    @Volatile
+    var isProActive: Boolean = false
+
     private val _state = MutableStateFlow(PlaybackSnapshot())
     val state: StateFlow<PlaybackSnapshot> = _state.asStateFlow()
 
