@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,17 +72,39 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import com.example.BuildConfig
 import com.example.pro.ProEntitlement
 import com.example.pro.ProLicenseManager
 import com.example.pro.ProPlan
 import com.example.ui.components.GlassCard
 import com.example.ui.components.QrCodeBox
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
 private data class InstalledUpiApp(
     val packageName: String,
     val label: String,
     val icon: ImageBitmap?
+)
+
+private val KNOWN_UPI_PACKAGES = listOf(
+    "com.google.android.apps.nbu.paisa.user",
+    "com.phonepe.app",
+    "com.phonepe.app.business",
+    "net.one97.paytm",
+    "in.org.npci.upiapp",
+    "in.amazon.mShop.android.shopping",
+    "com.dreamplug.androidapp",
+    "com.mobikwik_new",
+    "money.super.payments",
+    "com.naviapp",
+    "com.fampay.in",
+    "com.whatsapp"
 )
 
 private val COMPARISON_ROWS = listOf(
@@ -120,20 +145,53 @@ fun GoProScreen(
 
     val configuredUpiId = ProLicenseManager.configuredUpiId
     val buildHasUpi = ProLicenseManager.isUpiConfigured(configuredUpiId)
-    var userProvidedUpiId by remember { mutableStateOf("") }
-    val activeUpiId = remember(configuredUpiId, buildHasUpi, userProvidedUpiId) {
+    var remoteUpiId by remember { mutableStateOf("") }
+    var remoteUpiName by remember { mutableStateOf("") }
+
+    LaunchedEffect(buildHasUpi) {
+        if (buildHasUpi) return@LaunchedEffect
+        val baseUrl = BuildConfig.DOWNLOAD_PAGE_URL.trim()
+        if (!baseUrl.startsWith("http")) return@LaunchedEffect
+        val configUrl = "${baseUrl.trimEnd('/')}/admin-config.json?t=${System.currentTimeMillis()}"
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(8, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .build()
+                val req = Request.Builder().url(configUrl).build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body?.string().orEmpty()
+                        val json = JSONObject(body)
+                        val rId = json.optString("upiId").trim()
+                        val rName = json.optString("upiName").trim()
+                        if (ProLicenseManager.isUpiConfigured(rId)) {
+                            remoteUpiId = rId
+                            if (rName.isNotBlank()) remoteUpiName = rName
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val activeUpiId = remember(configuredUpiId, buildHasUpi, remoteUpiId) {
         when {
             buildHasUpi -> configuredUpiId
-            ProLicenseManager.isUpiConfigured(userProvidedUpiId) -> userProvidedUpiId.trim()
+            ProLicenseManager.isUpiConfigured(remoteUpiId) -> remoteUpiId
             else -> ""
         }
     }
+    val activeUpiName = remember(remoteUpiName) {
+        remoteUpiName.ifBlank { ProLicenseManager.configuredUpiName }
+    }
     val hasActiveUpi = activeUpiId.isNotBlank()
-    val upiUri = remember(selectedPlan, entitlement.requestId, activeUpiId) {
+    val upiUri = remember(selectedPlan, entitlement.requestId, activeUpiId, activeUpiName) {
         if (hasActiveUpi) {
             ProLicenseManager.buildUpiPaymentUri(
                 upiId = activeUpiId,
-                payeeName = ProLicenseManager.configuredUpiName,
+                payeeName = activeUpiName,
                 plan = selectedPlan,
                 requestId = entitlement.requestId
             )
@@ -141,22 +199,45 @@ fun GoProScreen(
     }
 
     val installedUpiApps = remember(context) {
+        val pm = context.packageManager
+        val discovered = linkedMapOf<String, InstalledUpiApp>()
         runCatching {
-            val pm = context.packageManager
             val probeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay?pa=shujal@upi&pn=Shujal&am=1.00&cu=INR"))
-            pm.queryIntentActivities(probeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-                .distinctBy { it.activityInfo.packageName }
-                .map { ri ->
-                    val pkg = ri.activityInfo.packageName
+            val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(probeIntent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(probeIntent, PackageManager.MATCH_ALL)
+            }
+            resolveInfos.forEach { ri ->
+                val pkg = ri.activityInfo?.packageName ?: return@forEach
+                if (pkg !in discovered) {
                     val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(pkg)
                     val bmp = runCatching { ri.loadIcon(pm).toBitmap(96, 96).asImageBitmap() }.getOrNull()
-                    InstalledUpiApp(packageName = pkg, label = label, icon = bmp)
+                    discovered[pkg] = InstalledUpiApp(packageName = pkg, label = label, icon = bmp)
                 }
-        }.getOrDefault(emptyList())
+            }
+        }
+        KNOWN_UPI_PACKAGES.forEach { pkg ->
+            if (pkg !in discovered) {
+                runCatching {
+                    val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0L))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        pm.getApplicationInfo(pkg, 0)
+                    }
+                    val label = pm.getApplicationLabel(appInfo).toString()
+                    val bmp = runCatching { pm.getApplicationIcon(appInfo).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+                    discovered[pkg] = InstalledUpiApp(packageName = pkg, label = label, icon = bmp)
+                }
+            }
+        }
+        discovered.values.toList()
     }
 
     fun openWhatsAppForPaymentAndCode() {
-        val msg = "Hi Shubham! I want to pay ₹${selectedPlan.priceInr} for Shujal Music ${selectedPlan.label}.\nMy Request ID: ${entitlement.requestId}\nPlease confirm UPI details / activate my code."
+        val msg = "Hi Shubham! I want to pay ₹${selectedPlan.priceInr} for Shujal Music ${selectedPlan.label}.\nMy Request ID: ${entitlement.requestId}\nPlease share UPI QR / activate my Pro code."
         val encoded = URLEncoder.encode(msg, "UTF-8")
         val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/916260273863?text=$encoded"))
         runCatching { context.startActivity(waIntent) }
@@ -170,14 +251,14 @@ fun GoProScreen(
                 if (launchIntent != null) {
                     runCatching {
                         context.startActivity(launchIntent)
-                        onShowMessage("Opened UPI app. Get our UPI ID on WhatsApp if needed!")
+                        onShowMessage("Opened UPI app. Get UPI QR / number on WhatsApp if needed.")
                     }.onFailure {
                         openWhatsAppForPaymentAndCode()
                     }
                     return
                 }
             }
-            val anyUpiChooser = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay"))
+            val anyUpiChooser = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay?cu=INR"))
             runCatching {
                 context.startActivity(Intent.createChooser(anyUpiChooser, "Choose UPI App"))
             }.onFailure {
@@ -196,7 +277,15 @@ fun GoProScreen(
                 context.startActivity(Intent.createChooser(payIntent, "Pay ₹${selectedPlan.priceInr} via UPI"))
             }
         }.onFailure {
-            onShowMessage("Could not open UPI app. Try QR or WhatsApp.")
+            if (targetPackage != null) {
+                runCatching {
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(upiUri)), "Pay ₹${selectedPlan.priceInr} via UPI"))
+                }.onFailure {
+                    onShowMessage("Could not open UPI app. Try QR or WhatsApp.")
+                }
+            } else {
+                onShowMessage("Could not open UPI app. Try QR or WhatsApp.")
+            }
         }
     }
 
@@ -399,16 +488,6 @@ fun GoProScreen(
                             )
                         }
                         Spacer(Modifier.height(12.dp))
-                    } else {
-                        OutlinedTextField(
-                            value = userProvidedUpiId,
-                            onValueChange = { userProvidedUpiId = it },
-                            label = { Text("Official UPI ID (e.g. name@okaxis)") },
-                            placeholder = { Text("Paste UPI ID from WhatsApp if paying via QR") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("manual_upi_input")
-                        )
-                        Spacer(Modifier.height(10.dp))
                     }
 
                     if (installedUpiApps.isNotEmpty()) {
@@ -423,7 +502,7 @@ fun GoProScreen(
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
-                                        .width(76.dp)
+                                        .width(78.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                                         .border(1.dp, primary.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
@@ -460,17 +539,27 @@ fun GoProScreen(
                         Spacer(Modifier.height(12.dp))
                     }
 
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = { launchUpiPayment(null) },
-                            modifier = Modifier.weight(1f).testTag("pay_upi_button")
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("pay_upi_button")
                         ) {
                             Icon(Icons.Rounded.AccountBalanceWallet, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Pay ₹${selectedPlan.priceInr} via UPI App")
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Pay ₹${selectedPlan.priceInr} via UPI App",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         if (hasActiveUpi) {
                             OutlinedButton(
@@ -478,20 +567,28 @@ fun GoProScreen(
                                     clipboard.setText(AnnotatedString(activeUpiId))
                                     onShowMessage("Copied UPI ID: $activeUpiId")
                                 },
-                                modifier = Modifier.testTag("copy_upi_button")
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("copy_upi_button")
                             ) {
                                 Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Copy ID")
+                                Spacer(Modifier.width(6.dp))
+                                Text("Copy UPI ID ($activeUpiId)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         } else {
                             OutlinedButton(
                                 onClick = { openWhatsAppForPaymentAndCode() },
-                                modifier = Modifier.testTag("get_upi_whatsapp_button")
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("get_upi_whatsapp_button")
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.Chat, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Get UPI ID")
+                                Spacer(Modifier.width(6.dp))
+                                Text("Pay / Get QR on WhatsApp", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -554,12 +651,13 @@ fun GoProScreen(
                             runCatching { context.startActivity(waIntent) }
                                 .onFailure { onShowMessage("WhatsApp could not be opened. Request ID: ${entitlement.requestId}") }
                         },
+                        shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
-                        modifier = Modifier.fillMaxWidth().testTag("send_whatsapp_proof")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("send_whatsapp_proof")
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Chat, null, modifier = Modifier.size(18.dp), tint = Color.White)
                         Spacer(Modifier.width(8.dp))
-                        Text("Send Proof on WhatsApp", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Send Proof on WhatsApp", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -588,9 +686,10 @@ fun GoProScreen(
                             activationFeedback = res
                         },
                         enabled = codeInput.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().testTag("activate_pro_button")
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("activate_pro_button")
                     ) {
-                        Text("Activate Pro Now 👑", fontWeight = FontWeight.Bold)
+                        Text("Activate Pro Now 👑", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
 
                     activationFeedback?.let { (ok, msg) ->

@@ -415,17 +415,19 @@ fun ProToolsScreen(
                                         }
                                     },
                                     enabled = !isWorking,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Save Trimmed Clip")
+                                    Text("Save Clip", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 OutlinedButton(
                                     onClick = { onSetRingtone(target) },
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Rounded.RingVolume, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Set Ringtone")
+                                    Text("Ringtone", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }

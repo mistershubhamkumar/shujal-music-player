@@ -204,18 +204,28 @@ jobs:
               json.dump(manifest, f, indent=2, ensure_ascii=False)
           import hashlib
           env_secret = ""
+          env_upi_id = ""
+          env_upi_name = ""
           if os.path.exists(".env"):
               with open(".env", "r", encoding="utf-8") as ef:
                   for line in ef:
-                      if line.strip().startswith("PRO_ADMIN_SECRET="):
-                          env_secret = line.split("=", 1)[1].strip().strip('"').strip("'")
-                          break
+                      s = line.strip()
+                      if s.startswith("PRO_ADMIN_SECRET="):
+                          env_secret = s.split("=", 1)[1].strip().strip('"').strip("'")
+                      elif s.startswith("PRO_UPI_ID="):
+                          env_upi_id = s.split("=", 1)[1].strip().strip('"').strip("'")
+                      elif s.startswith("PRO_UPI_NAME="):
+                          env_upi_name = s.split("=", 1)[1].strip().strip('"').strip("'")
+          if "YOUR_UPI_ID" in env_upi_id.upper() or "REPLACE_" in env_upi_id.upper() or "@" not in env_upi_id:
+              env_upi_id = ""
           effective_secret = env_secret or "SHUJAL_PRO_ADMIN_2026"
           login_hash = hashlib.sha256((effective_secret + "|SHUJAL_ADMIN_LOGIN_V1").encode("utf-8")).hexdigest()
           with open("docs/admin-config.json", "w", encoding="utf-8") as af:
               json.dump({
                   "loginHash": login_hash,
                   "configured": bool(env_secret and env_secret != "SHUJAL_PRO_ADMIN_2026"),
+                  "upiId": env_upi_id,
+                  "upiName": env_upi_name or "Shubham Kumar",
               }, af, indent=2)
           with open("dist/release_notes.txt", "w", encoding="utf-8") as f:
               f.write(changelog)
