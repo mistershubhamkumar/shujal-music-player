@@ -31,13 +31,17 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -113,6 +117,11 @@ fun LibraryScreen(
     onShareSelectedTracks: (List<Track>) -> Unit,
     onDeleteSelectedTracks: (List<Track>) -> Unit,
     onlineContent: @Composable () -> Unit,
+    isPro: Boolean = false,
+    playlistCovers: Map<Long, String> = emptyMap(),
+    onPickPlaylistCover: (PlaylistEntity) -> Unit = {},
+    onOpenProTools: () -> Unit = {},
+    onRequestPro: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableStateOf(LibraryTab.SONGS) }
@@ -206,6 +215,19 @@ fun LibraryScreen(
                 ) {
                     Text("Library", style = MaterialTheme.typography.titleLarge)
                     Row {
+                        IconButton(
+                            onClick = {
+                                if (isPro) onOpenProTools()
+                                else onRequestPro("Unlock Pro Tools: Private PIN Vault, Audio Trimmer, Video-to-MP3 & QR Sharing 👑")
+                            },
+                            modifier = Modifier.testTag("library_pro_tools_button")
+                        ) {
+                            Icon(
+                                Icons.Rounded.WorkspacePremium,
+                                contentDescription = "Pro Tools",
+                                tint = if (isPro) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         IconButton(onClick = onOpenSafFile) {
                             Icon(Icons.Rounded.FolderOpen, contentDescription = "Open audio file")
                         }
@@ -294,7 +316,7 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 item(key = "library_ad_banner") {
-                    AdMobBanner()
+                    AdMobBanner(isPro = isPro)
                 }
                 when (selectedTab) {
                     LibraryTab.SONGS -> {
@@ -386,13 +408,39 @@ fun LibraryScreen(
                             items(playlists, key = { it.id }) { pl ->
                                 val trackIds = playlistRefs.filter { it.playlistId == pl.id }.map { it.trackId }.toSet()
                                 val tracks = localTracks.filter { it.id in trackIds }
+                                val coverUri = playlistCovers[pl.id]
                                 GlassCard(Modifier.fillMaxWidth(), onClick = { if (tracks.isNotEmpty()) onPlayTracks(tracks, 0) }) {
-                                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        Arrangement.spacedBy(10.dp),
+                                        Alignment.CenterVertically
+                                    ) {
+                                        if (!coverUri.isNullOrBlank()) {
+                                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))) {
+                                                TrackArtworkImage(coverUri, false, pl.name)
+                                            }
+                                        }
                                         Column(Modifier.weight(1f)) {
                                             Text(pl.name, style = MaterialTheme.typography.titleMedium)
                                             Text("${tracks.size} tracks", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Row {
+                                            IconButton(
+                                                onClick = {
+                                                    if (isPro) onPickPlaylistCover(pl)
+                                                    else onRequestPro("Custom Playlist Covers require Shujal Pro 👑")
+                                                }
+                                            ) {
+                                                Icon(Icons.Rounded.Image, contentDescription = "Set custom cover")
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    if (isPro) onOpenProTools()
+                                                    else onRequestPro("QR Playlist Sharing requires Shujal Pro 👑")
+                                                }
+                                            ) {
+                                                Icon(Icons.Rounded.QrCode2, contentDescription = "Share playlist QR")
+                                            }
                                             IconButton(onClick = { onExportPlaylistM3u(pl) }) {
                                                 Icon(Icons.Rounded.FileUpload, contentDescription = "Export M3U8")
                                             }

@@ -342,16 +342,12 @@ class MusicRepository(
 
     suspend fun getOrFetchLyrics(
         track: Track,
-        sourceMode: LyricsSourceMode = LyricsSourceMode.GENIUS,
+        sourceMode: LyricsSourceMode = LyricsSourceMode.SYNCED_LRC,
         forceRefresh: Boolean = false
     ): Result<LyricsData> {
-        val cacheKey = when (sourceMode) {
-            LyricsSourceMode.GENIUS -> "${track.id}::genius"
-            LyricsSourceMode.SYNCED_LRC -> track.id
-        }
+        val cacheKey = track.id
 
         if (!forceRefresh) {
-            // Manual user-saved lyrics always take priority
             val manual = dao.getLyricsByKey(track.id)?.takeIf { it.isManual }
             if (manual != null) {
                 return Result.success(
@@ -372,41 +368,18 @@ class MusicRepository(
                         plainLyrics = cached.plainLyrics,
                         syncedLines = OnlineMusicRepository.parseLrcLines(cached.syncedLrc),
                         isManual = cached.isManual,
-                        sourceName = if (sourceMode == LyricsSourceMode.GENIUS) "Genius.com" else "Synced LRC"
+                        sourceName = "Synced LRC"
                     )
                 )
             }
         }
 
-        val fetched = when (sourceMode) {
-            LyricsSourceMode.GENIUS -> {
-                val geniusResult = onlineRepo.fetchGeniusLyrics(
-                    trackKey = track.id,
-                    title = track.title,
-                    artist = track.artist,
-                    accessToken = BuildConfig.GENIUS_ACCESS_TOKEN
-                )
-                if (geniusResult.isSuccess) {
-                    geniusResult
-                } else {
-                    // Graceful fallback to LRCLIB if Genius search fails
-                    onlineRepo.fetchSyncedLyrics(
-                        trackKey = track.id,
-                        title = track.title,
-                        artist = track.artist,
-                        album = track.album
-                    )
-                }
-            }
-            LyricsSourceMode.SYNCED_LRC -> {
-                onlineRepo.fetchSyncedLyrics(
-                    trackKey = track.id,
-                    title = track.title,
-                    artist = track.artist,
-                    album = track.album
-                )
-            }
-        }
+        val fetched = onlineRepo.fetchSyncedLyrics(
+            trackKey = track.id,
+            title = track.title,
+            artist = track.artist,
+            album = track.album
+        )
 
         fetched.onSuccess { data ->
             if (data.plainLyrics.isNotBlank() || data.syncedLines.isNotEmpty()) {

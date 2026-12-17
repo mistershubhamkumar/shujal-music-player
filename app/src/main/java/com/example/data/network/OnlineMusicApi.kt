@@ -167,11 +167,3 @@ interface ArchiveOrgApi {
     ): ArchiveFilesResponse
 }
 
-interface GeniusApi {
-    @GET("search")
-    suspend fun searchSongs(
-        @Header("Authorization") authorization: String,
-        @Query("q") query: String
-    ): ResponseBody
-}
-

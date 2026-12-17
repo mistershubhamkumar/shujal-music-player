@@ -31,11 +31,13 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CameraFront
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PrivacyTip
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -81,6 +84,8 @@ import com.example.model.RingLightAction
 import com.example.model.RingLightTheme
 import com.example.model.ThemeAppearanceMode
 import com.example.model.Track
+import com.example.pro.ProEntitlement
+import com.example.pro.ProPlan
 import com.example.ui.components.AdMobBanner
 import com.example.ui.components.DynamicIslandCapsule
 import com.example.ui.components.GlassCard
@@ -88,6 +93,8 @@ import com.example.ui.components.formatTimeMs
 import com.example.ui.components.ringLightThemePalette
 import com.example.ui.theme.ThemeCatalog
 import kotlin.math.roundToInt
+
+private val FREE_EQ_PRESETS = setOf(EqPreset.FLAT, EqPreset.POP, EqPreset.ROCK, EqPreset.CLASSICAL)
 
 private val ACCENT_SWATCHES = listOf(
     null to "Theme",
@@ -102,9 +109,13 @@ private val ACCENT_SWATCHES = listOf(
 @Composable
 fun SettingsScreen(
     prefs: UserPreferences,
+    entitlement: ProEntitlement = ProEntitlement(),
     sleepTimerRemainingMs: Long,
     excludedFolders: List<ExcludedFolderEntity>,
     duplicates: List<List<Track>>,
+    onOpenGoPro: (String) -> Unit = {},
+    onOpenProTools: () -> Unit = {},
+    onSetShakeToSkip: (Boolean) -> Unit = {},
     onSelectTheme: (String) -> Unit,
     onSetAppearance: (ThemeAppearanceMode) -> Unit,
     onSetCustomAccent: (Long?) -> Unit,
@@ -152,6 +163,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isPro = entitlement.isPro
     var showAllThemes by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var editingGestureSlot by remember { mutableStateOf<String?>(null) }
@@ -181,6 +193,77 @@ fun SettingsScreen(
             Text("Settings", style = MaterialTheme.typography.headlineMedium)
         }
 
+        // Shujal Pro Membership & Exclusive Pro Tools Card
+        item {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_go_pro_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WorkspacePremium,
+                        contentDescription = "Shujal Pro",
+                        tint = if (isPro) MaterialTheme.colorScheme.primary else Color(0xFFFFD700),
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when {
+                                !isPro -> "Shujal Pro Membership 👑"
+                                entitlement.plan == ProPlan.LIFETIME -> "Lifetime Pro Active 👑"
+                                else -> "Monthly Pro Active (${entitlement.daysRemaining ?: 30}d left) 👑"
+                            },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (isPro) {
+                                "Ad-free, 10-band EQ, Bass Boost, Synced Lyrics, PiP & Pro Tools unlocked."
+                            } else {
+                                "Unlock Ad-Free, Bass Boost, Lyrics, 0.25x-4x Speed, PiP & Vault from ₹1."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onOpenGoPro("") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_upgrade_pro_button")
+                    ) {
+                        Text(if (isPro) "Pro Plan Details" else "Go Pro ₹1 / ₹10")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (!isPro) {
+                                onOpenGoPro("Exclusive Pro Tools (PIN Vault, Audio Trimmer, Ringtone, Video to MP3, QR Share) require Pro 👑")
+                            } else {
+                                onOpenProTools()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_pro_tools_button")
+                    ) {
+                        Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isPro) "Pro Tools" else "Tools 👑")
+                    }
+                }
+            }
+        }
+
         // Audio Configuration: Crossfade, Gapless, Normalization, Fade, Balance, Speed/Pitch
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -192,7 +275,10 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Crossfade Smooth Transitions", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (isPro) "Crossfade Smooth Transitions" else "Crossfade Smooth Transitions 👑",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                     Text(
                         text = if (crossfadeSec == 0) "Off" else "${crossfadeSec}s",
                         style = MaterialTheme.typography.labelLarge,
@@ -201,9 +287,17 @@ fun SettingsScreen(
                 }
                 Slider(
                     value = crossfadeSec.toFloat(),
-                    onValueChange = { crossfadeSec = it.roundToInt() },
+                    onValueChange = {
+                        if (!isPro) {
+                            onOpenGoPro("Crossfade Smooth Transitions is a Pro feature 👑")
+                        } else {
+                            crossfadeSec = it.roundToInt()
+                        }
+                    },
                     onValueChangeFinished = {
-                        onUpdateAudioSettings(null, null, null, null, crossfadeSec, null, null)
+                        if (isPro) {
+                            onUpdateAudioSettings(null, null, null, null, crossfadeSec, null, null)
+                        }
                     },
                     valueRange = 0f..12f,
                     steps = 11,
@@ -211,19 +305,33 @@ fun SettingsScreen(
                 )
 
                 SettingsToggle(
-                    label = "Gapless Playback",
+                    label = if (isPro) "Gapless Playback" else "Gapless Playback 👑",
                     checked = prefs.gaplessEnabled,
-                    onCheckedChange = { onUpdateAudioSettings(null, null, null, it, null, null, null) }
+                    onCheckedChange = {
+                        if (!isPro) onOpenGoPro("Gapless Playback is a Pro feature 👑")
+                        else onUpdateAudioSettings(null, null, null, it, null, null, null)
+                    }
                 )
                 SettingsToggle(
-                    label = "Volume Normalization",
+                    label = if (isPro) "Volume Normalization" else "Volume Normalization 👑",
                     checked = prefs.volumeNormalization,
-                    onCheckedChange = { onUpdateAudioSettings(null, null, null, null, null, it, null) }
+                    onCheckedChange = {
+                        if (!isPro) onOpenGoPro("Smart Volume Normalization is a Pro feature 👑")
+                        else onUpdateAudioSettings(null, null, null, null, null, it, null)
+                    }
                 )
                 SettingsToggle(
                     label = "Fade In / Out on Play & Pause",
                     checked = prefs.fadeOnPlayPause,
                     onCheckedChange = { onUpdateAudioSettings(null, null, null, null, null, null, it) }
+                )
+                SettingsToggle(
+                    label = if (isPro) "Shake Phone to Change Song" else "Shake Phone to Change Song 👑",
+                    checked = isPro && prefs.shakeToSkipEnabled,
+                    onCheckedChange = {
+                        if (!isPro) onOpenGoPro("Shake to Change Song is a Pro feature 👑")
+                        else onSetShakeToSkip(it)
+                    }
                 )
 
                 Spacer(Modifier.height(6.dp))
@@ -255,17 +363,29 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Playback Speed", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (isPro) "Playback Speed (0.25x - 4x)" else "Playback Speed (0.5x - 2x)",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                     Text("${"%.2f".format(speed)}x", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
                 Slider(
-                    value = speed,
+                    value = speed.coerceIn(if (isPro) 0.25f else 0.5f, if (isPro) 4.0f else 2.0f),
                     onValueChange = { speed = it },
                     onValueChangeFinished = {
                         onUpdateAudioSettings(null, speed, null, null, null, null, null)
                     },
-                    valueRange = 0.5f..2.0f
+                    valueRange = if (isPro) 0.25f..4.0f else 0.5f..2.0f
                 )
+                if (!isPro) {
+                    Text(
+                        text = "Upgrade to Pro for ultra-slow 0.25x and turbo 4x speed 👑",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onOpenGoPro("Audio Speed 0.25x - 4x requires Pro 👑") }
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -319,17 +439,20 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(EqPreset.entries, key = { it.name }) { preset ->
+                        val isProPreset = preset !in FREE_EQ_PRESETS
                         FilterChip(
                             selected = prefs.eqPreset == preset,
                             onClick = {
-                                if (preset == EqPreset.CUSTOM) {
+                                if (isProPreset && !isPro) {
+                                    onOpenGoPro("${preset.label} Equalizer Preset is a Pro feature 👑")
+                                } else if (preset == EqPreset.CUSTOM) {
                                     onUpdateEqualizer(true, preset, eqBands, null, null)
                                 } else {
                                     eqBands = preset.bandsDb
                                     onUpdateEqualizer(true, preset, preset.bandsDb, null, null)
                                 }
                             },
-                            label = { Text(preset.label) },
+                            label = { Text(if (isProPreset && !isPro) "${preset.label} 👑" else preset.label) },
                             modifier = Modifier.testTag("eq_preset_${preset.name.lowercase()}")
                         )
                     }
@@ -343,7 +466,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(freqLabel, style = MaterialTheme.typography.bodyMedium)
+                        Text(if (isPro) freqLabel else "$freqLabel 👑", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = "${if (bandDb >= 0f) "+" else ""}${"%.1f".format(bandDb)} dB",
                             style = MaterialTheme.typography.labelMedium,
@@ -353,15 +476,21 @@ fun SettingsScreen(
                     Slider(
                         value = bandDb,
                         onValueChange = { newVal ->
-                            val updated = eqBands.toMutableList()
-                            updated[idx] = newVal
-                            eqBands = updated
+                            if (!isPro) {
+                                onOpenGoPro("Custom Equalizer Band Sliders require Pro 👑")
+                            } else {
+                                val updated = eqBands.toMutableList()
+                                updated[idx] = newVal
+                                eqBands = updated
+                            }
                         },
                         onValueChangeFinished = {
-                            onUpdateEqualizer(true, EqPreset.CUSTOM, eqBands, null, null)
+                            if (isPro) {
+                                onUpdateEqualizer(true, EqPreset.CUSTOM, eqBands, null, null)
+                            }
                         },
                         valueRange = -12f..12f,
-                        enabled = prefs.eqEnabled
+                        enabled = prefs.eqEnabled && isPro
                     )
                 }
 
@@ -370,7 +499,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Bass Boost", style = MaterialTheme.typography.bodyLarge)
+                    Text(if (isPro) "Bass Boost" else "Bass Boost 👑", style = MaterialTheme.typography.bodyLarge)
                     Text(
                         "${(bassBoost / 10)}%",
                         style = MaterialTheme.typography.labelLarge,
@@ -379,12 +508,18 @@ fun SettingsScreen(
                 }
                 Slider(
                     value = bassBoost.toFloat(),
-                    onValueChange = { bassBoost = it.roundToInt() },
+                    onValueChange = {
+                        if (!isPro) {
+                            onOpenGoPro("Bass Booster is a Pro feature 👑")
+                        } else {
+                            bassBoost = it.roundToInt()
+                        }
+                    },
                     onValueChangeFinished = {
-                        onUpdateEqualizer(true, null, null, bassBoost, null)
+                        if (isPro) onUpdateEqualizer(true, null, null, bassBoost, null)
                     },
                     valueRange = 0f..1000f,
-                    enabled = prefs.eqEnabled,
+                    enabled = prefs.eqEnabled && isPro,
                     modifier = Modifier.testTag("eq_bass_boost_slider")
                 )
 
@@ -392,7 +527,10 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("3D Surround / Virtualizer", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (isPro) "3D Surround / Virtualizer" else "3D Surround / Virtualizer 👑",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                     Text(
                         "${(virtualizer / 10)}%",
                         style = MaterialTheme.typography.labelLarge,
@@ -401,14 +539,30 @@ fun SettingsScreen(
                 }
                 Slider(
                     value = virtualizer.toFloat(),
-                    onValueChange = { virtualizer = it.roundToInt() },
+                    onValueChange = {
+                        if (!isPro) {
+                            onOpenGoPro("3D Surround Virtualizer is a Pro feature 👑")
+                        } else {
+                            virtualizer = it.roundToInt()
+                        }
+                    },
                     onValueChangeFinished = {
-                        onUpdateEqualizer(true, null, null, null, virtualizer)
+                        if (isPro) onUpdateEqualizer(true, null, null, null, virtualizer)
                     },
                     valueRange = 0f..1000f,
-                    enabled = prefs.eqEnabled,
+                    enabled = prefs.eqEnabled && isPro,
                     modifier = Modifier.testTag("eq_virtualizer_slider")
                 )
+
+                if (!isPro) {
+                    TextButton(
+                        onClick = { onOpenGoPro("Unlock Bass Boost, 3D Sound & Custom EQ Sliders with Pro 👑") }
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Unlock Custom EQ, Bass Boost & 3D Sound 👑")
+                    }
+                }
 
                 TextButton(
                     onClick = {
@@ -494,11 +648,19 @@ fun SettingsScreen(
                 Text("Custom Accent Color", style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(ACCENT_SWATCHES) { (argb, label) ->
+                    items(ACCENT_SWATCHES.size) { index ->
+                        val (argb, label) = ACCENT_SWATCHES[index]
+                        val isProAccent = index >= 4
                         val selected = prefs.customAccentArgb == argb
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { onSetCustomAccent(argb) }
+                            modifier = Modifier.clickable {
+                                if (isProAccent && !isPro) {
+                                    onOpenGoPro("$label Accent Color is a Pro feature 👑")
+                                } else {
+                                    onSetCustomAccent(argb)
+                                }
+                            }
                         ) {
                             Box(
                                 modifier = Modifier
@@ -513,8 +675,9 @@ fun SettingsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (selected) Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                                else if (isProAccent && !isPro) Icon(Icons.Rounded.Lock, null, tint = Color.White, modifier = Modifier.size(14.dp))
                             }
-                            Text(label, style = MaterialTheme.typography.labelSmall)
+                            Text(if (isProAccent && !isPro) "$label 👑" else label, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -523,6 +686,7 @@ fun SettingsScreen(
                 val visibleThemes = if (showAllThemes) ThemeCatalog.allThemes else ThemeCatalog.allThemes.take(12)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(visibleThemes, key = { it.id }) { theme ->
+                        val isProTheme = !ThemeCatalog.isFreeTheme(theme.id)
                         val selected = prefs.themeId == theme.id
                         Column(
                             modifier = Modifier
@@ -534,7 +698,13 @@ fun SettingsScreen(
                                     color = if (selected) theme.primary else Color.White.copy(alpha = 0.14f),
                                     shape = RoundedCornerShape(16.dp)
                                 )
-                                .clickable { onSelectTheme(theme.id) }
+                                .clickable {
+                                    if (isProTheme && !isPro) {
+                                        onOpenGoPro("${theme.name} Theme is a Pro feature 👑")
+                                    } else {
+                                        onSelectTheme(theme.id)
+                                    }
+                                }
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -543,9 +713,19 @@ fun SettingsScreen(
                                     .fillMaxWidth()
                                     .height(28.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Brush.linearGradient(listOf(theme.primary, theme.secondary)))
+                                    .background(Brush.linearGradient(listOf(theme.primary, theme.secondary))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isProTheme && !isPro) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = "Pro theme", tint = Color.White, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                            Text(
+                                text = if (isProTheme && !isPro) "${theme.name} 👑" else theme.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1
                             )
-                            Text(theme.name, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
                         }
                     }
                 }
@@ -556,12 +736,22 @@ fun SettingsScreen(
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Dynamic Island & Controls", style = MaterialTheme.typography.titleMedium)
-                SettingsToggle("Floating Player in Background", prefs.dynamicIslandOverlayEnabled, onSetDynamicIslandOverlay)
+                SettingsToggle(
+                    label = if (isPro) "Floating Player in Background" else "Floating Player in Background 👑",
+                    checked = isPro && prefs.dynamicIslandOverlayEnabled,
+                    onCheckedChange = {
+                        if (!isPro) onOpenGoPro("Background Floating Dynamic Island is a Pro feature 👑")
+                        else onSetDynamicIslandOverlay(it)
+                    }
+                )
                 SettingsToggle("In-App Dynamic Island Capsule", prefs.dynamicIslandInAppEnabled, onSetDynamicIslandInApp)
                 SettingsToggle(
-                    "Always Extended Capsule (Long Bar)",
-                    prefs.dynamicIslandAlwaysExtended,
-                    onSetDynamicIslandAlwaysExtended
+                    label = if (isPro) "Always Extended Capsule (Long Bar)" else "Always Extended Capsule 👑",
+                    checked = isPro && prefs.dynamicIslandAlwaysExtended,
+                    onCheckedChange = {
+                        if (!isPro) onOpenGoPro("Extended Dynamic Island Bar is a Pro feature 👑")
+                        else onSetDynamicIslandAlwaysExtended(it)
+                    }
                 )
                 SettingsToggle(
                     "Auto-Minimize to Movable Corner Circle",
@@ -609,6 +799,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(DynamicIslandStyle.entries, key = { it.name }) { style ->
+                        val isProIslandStyle = style != DynamicIslandStyle.CLASSIC_PILL
                         val selected = prefs.dynamicIslandStyle == style
                         val swatchColors = when (style) {
                             DynamicIslandStyle.CLASSIC_PILL -> listOf(Color(0xFF0A0D16), Color(0xFF1F2937))
@@ -629,7 +820,13 @@ fun SettingsScreen(
                                     color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.14f),
                                     shape = RoundedCornerShape(18.dp)
                                 )
-                                .clickable { onSelectDynamicIslandStyle(style) }
+                                .clickable {
+                                    if (isProIslandStyle && !isPro) {
+                                        onOpenGoPro("${style.label} Dynamic Island Style is a Pro feature 👑")
+                                    } else {
+                                        onSelectDynamicIslandStyle(style)
+                                    }
+                                }
                                 .padding(10.dp)
                                 .testTag("island_style_${style.name.lowercase()}"),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -659,10 +856,17 @@ fun SettingsScreen(
                                             modifier = Modifier.size(12.dp)
                                         )
                                     }
+                                } else if (isProIslandStyle && !isPro) {
+                                    Icon(
+                                        Icons.Rounded.Lock,
+                                        contentDescription = "Pro style",
+                                        tint = Color.White,
+                                        modifier = Modifier.padding(end = 8.dp).size(14.dp)
+                                    )
                                 }
                             }
                             Text(
-                                text = style.label,
+                                text = if (isProIslandStyle && !isPro) "${style.label} 👑" else style.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1
                             )
@@ -967,7 +1171,7 @@ fun SettingsScreen(
                             putExtra(Intent.EXTRA_SUBJECT, "Shujal Music Player")
                             putExtra(
                                 Intent.EXTRA_TEXT,
-                                "Listen to offline & online full songs with iOS Dynamic Island & Genius Lyrics on Shujal Music Player!$downloadHint"
+                                "Listen to offline & online full songs with iOS Dynamic Island & Synced Lyrics on Shujal Music Player!$downloadHint"
                             )
                         }
                         runCatching {
@@ -1081,7 +1285,7 @@ fun SettingsScreen(
         }
 
         item(key = "settings_ad_banner") {
-            AdMobBanner()
+            AdMobBanner(isPro = isPro)
         }
     }
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Shujal Music Player — Official Play-Style APK Store</title>
-  <meta name="description" content="Download & update Shujal Music Player for Android — Animated Glassmorphism Music & HD Video Player with Dynamic Island, Draggable Bubble, Camera Ring Light, Genius Lyrics & 5-Band EQ." />
+  <meta name="description" content="Download & update Shujal Music Player for Android — Animated Glassmorphism Music & HD Video Player with Dynamic Island, Draggable Bubble, Camera Ring Light, Synced Lyrics & 5-Band EQ." />
   <meta name="theme-color" content="#121318" />
   <link rel="icon" type="image/jpeg" href="./assets/app-icon.jpg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -1064,6 +1064,138 @@
       border: 1px solid rgba(255, 255, 255, 0.24);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
+
+    /* Admin Pro Key Generator Modal */
+    .admin-chip-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(245, 158, 11, 0.42);
+      background: rgba(245, 158, 11, 0.14);
+      color: #fde68a;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .admin-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 13, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 250;
+    }
+
+    .admin-modal.open {
+      display: flex;
+    }
+
+    .admin-sheet {
+      width: 100%;
+      max-width: 440px;
+      background: #171a24;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 24px;
+      padding: 20px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .admin-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .admin-head h3 {
+      font-size: 1.08rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .admin-field {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05);
+      color: #fff;
+      font-size: 0.92rem;
+      font-family: inherit;
+      outline: none;
+    }
+
+    .admin-field:focus {
+      border-color: #a8c7fa;
+    }
+
+    .admin-plans {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .admin-plan-btn {
+      padding: 10px 8px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: rgba(255, 255, 255, 0.04);
+      color: #cbd5e1;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      text-align: center;
+    }
+
+    .admin-plan-btn.active {
+      border-color: #f59e0b;
+      background: rgba(245, 158, 11, 0.18);
+      color: #fde68a;
+    }
+
+    .admin-btn-primary {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: none;
+      background: linear-gradient(135deg, #f59e0b, #ff2e93);
+      color: #fff;
+      font-weight: 800;
+      font-size: 0.92rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .admin-code-box {
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: #86efac;
+      letter-spacing: 0.8px;
+      word-break: break-all;
+    }
+
+    .admin-err {
+      font-size: 0.8rem;
+      color: #fda4af;
+    }
   </style>
 </head>
 <body>
@@ -1088,6 +1220,9 @@
           <span class="live-dot"></span>
           <span id="version-badge">Latest v1.0</span>
         </span>
+        <button class="admin-chip-btn" type="button" onclick="openAdminModal()" aria-label="Admin Login">
+          🔑 Admin
+        </button>
         <button class="icon-btn" id="bookmark-btn" type="button" aria-label="Save app" title="Save to favorites" onclick="toggleSaved()">
           ♡
         </button>
@@ -1230,7 +1365,7 @@
         <span class="arrow-circle">✨</span>
       </div>
       <p style="font-size: 0.92rem; color: #cbd5e1;">
-        Shujal Music Player is your colorful all-in-one Android offline &amp; online Music + HD Video player — featuring default glassmorphic Light Mode, auto-minimizing Dynamic Island with a draggable corner circle bubble, glowing Camera Ring Light gestures, Genius.com lyrics, and a 5-band Equalizer with Bass Boost.
+        Shujal Music Player is your colorful all-in-one Android offline &amp; online Music + HD Video player — featuring default glassmorphic Light Mode, auto-minimizing Dynamic Island with a draggable corner circle bubble, glowing Camera Ring Light gestures, Synced Lyrics, Pro Tools, and a 5-band Equalizer with Bass Boost.
       </p>
 
       <div class="tag-cloud">
@@ -1314,6 +1449,7 @@
         <a href="https://wa.me/916260273863" target="_blank" rel="noopener">💬 WhatsApp Support</a>
         <a href="mailto:kumaruikeshubham@gmail.com">✉️ Email Developer</a>
         <a href="https://instagram.com/msrshubham_k" target="_blank" rel="noopener">📸 @msrshubham_k</a>
+        <a href="#admin-login" onclick="event.preventDefault(); openAdminModal();">🔑 Admin Key Generator</a>
       </div>
     </section>
   </main>
@@ -1344,6 +1480,52 @@
 
   <div class="lightbox" id="lightbox" onclick="closeLightbox()">
     <img id="lightbox-img" src="" alt="Screenshot preview" />
+  </div>
+
+  <!-- Password-Protected Admin Pro Unlock Key Generator Modal -->
+  <div class="admin-modal" id="admin-modal" onclick="if (event.target === this) closeAdminModal()">
+    <div class="admin-sheet" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
+      <div class="admin-head">
+        <h3 id="admin-modal-title">👑 Pro Admin Login</h3>
+        <button class="icon-btn" type="button" onclick="closeAdminModal()" aria-label="Close Admin">✕</button>
+      </div>
+
+      <div id="admin-login-view" style="display:flex; flex-direction:column; gap:10px;">
+        <p style="font-size:0.82rem; color:#9aa0b2; line-height:1.45;">
+          Enter your Admin Password (<code>PRO_ADMIN_SECRET</code>) to unlock the per-device Pro Key Generator.
+        </p>
+        <input class="admin-field" id="admin-password-input" type="password" placeholder="Admin Password" autocomplete="current-password" />
+        <div class="admin-err" id="admin-login-error" style="display:none;"></div>
+        <button class="admin-btn-primary" type="button" onclick="verifyAdminLogin()">Verify &amp; Login</button>
+      </div>
+
+      <div id="admin-generator-view" style="display:none; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:0.78rem; color:#86efac; font-weight:700;">✓ Admin Authenticated</span>
+          <button type="button" class="admin-chip-btn" style="padding:4px 10px;" onclick="logoutAdmin()">Logout</button>
+        </div>
+
+        <label style="font-size:0.78rem; color:#cbd5e1; font-weight:600;">User Request ID (from Go Pro screen)</label>
+        <input class="admin-field" id="admin-req-id" type="text" placeholder="SHJ-XXXX-XXXX" />
+
+        <label style="font-size:0.78rem; color:#cbd5e1; font-weight:600;">Select Pro Plan</label>
+        <div class="admin-plans">
+          <button type="button" class="admin-plan-btn" id="plan-btn-M" onclick="selectAdminPlan('M')">Monthly Pro (₹1 • 30d)</button>
+          <button type="button" class="admin-plan-btn active" id="plan-btn-L" onclick="selectAdminPlan('L')">Lifetime Pro (₹10)</button>
+        </div>
+
+        <div class="admin-err" id="admin-gen-error" style="display:none;"></div>
+        <button class="admin-btn-primary" type="button" onclick="generateProUnlockCode()">Generate Unlock Code</button>
+
+        <div id="admin-output-wrap" style="display:none; flex-direction:column; gap:8px;">
+          <div class="admin-code-box" id="admin-generated-code"></div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button type="button" class="btn-outline" onclick="copyGeneratedCode()">📋 Copy Code</button>
+            <a class="btn-outline" id="admin-wa-send" href="#" target="_blank" rel="noopener">💬 Send WhatsApp</a>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -1490,6 +1672,160 @@
         } catch (e) {
           document.getElementById('changelog-text').textContent = 'Latest Android build ready to download.';
         }
+      }
+    }
+
+    // ---- Password-Protected Admin Login & Per-Device Pro Key Generator ----
+    const CROCKFORD_32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    const ORIGIN_EPOCH_DAY = 20089;
+    let activeAdminSecret = '';
+    let selectedAdminPlan = 'L';
+
+    function openAdminModal() {
+      document.getElementById('admin-modal').classList.add('open');
+      if (activeAdminSecret) {
+        document.getElementById('admin-login-view').style.display = 'none';
+        document.getElementById('admin-generator-view').style.display = 'flex';
+      } else {
+        document.getElementById('admin-login-view').style.display = 'flex';
+        document.getElementById('admin-generator-view').style.display = 'none';
+      }
+    }
+
+    function closeAdminModal() {
+      document.getElementById('admin-modal').classList.remove('open');
+    }
+
+    function logoutAdmin() {
+      activeAdminSecret = '';
+      document.getElementById('admin-password-input').value = '';
+      document.getElementById('admin-output-wrap').style.display = 'none';
+      openAdminModal();
+      showToast('Admin logged out');
+    }
+
+    function selectAdminPlan(plan) {
+      selectedAdminPlan = plan;
+      document.getElementById('plan-btn-M').classList.toggle('active', plan === 'M');
+      document.getElementById('plan-btn-L').classList.toggle('active', plan === 'L');
+    }
+
+    async function sha256Hex(str) {
+      const buf = new TextEncoder().encode(str);
+      const digest = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function hmacSha256Bytes(secret, message) {
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(secret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign']
+      );
+      const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+      return new Uint8Array(sig);
+    }
+
+    function encodeBytesBase32(bytes, len) {
+      let out = '';
+      for (let i = 0; i < len; i++) {
+        out += CROCKFORD_32[bytes[i] & 0x1F];
+      }
+      return out;
+    }
+
+    function encodeDayBase32(dayIdx) {
+      const d = Math.max(0, Math.min(32767, dayIdx | 0));
+      return CROCKFORD_32[(d >>> 10) & 31] + CROCKFORD_32[(d >>> 5) & 31] + CROCKFORD_32[d & 31];
+    }
+
+    function normalizeRequestId(input) {
+      const stripped = String(input || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+      if (stripped.startsWith('SHJ') && stripped.length >= 11) {
+        const core = stripped.slice(3, 11);
+        return 'SHJ-' + core.slice(0, 4) + '-' + core.slice(4, 8);
+      }
+      return String(input || '').trim().toUpperCase();
+    }
+
+    async function verifyAdminLogin() {
+      const passInput = document.getElementById('admin-password-input').value.trim();
+      const errEl = document.getElementById('admin-login-error');
+      errEl.style.display = 'none';
+
+      if (!passInput) {
+        errEl.textContent = 'Enter your Admin Password.';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      try {
+        const resp = await fetch('./admin-config.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!resp.ok) throw new Error('Could not load admin-config.json');
+        const cfg = await resp.json();
+        const enteredHash = await sha256Hex(passInput + '|SHUJAL_ADMIN_LOGIN_V1');
+        if (enteredHash !== String(cfg.loginHash || '').toLowerCase()) {
+          errEl.textContent = 'Wrong Admin Password.';
+          errEl.style.display = 'block';
+          return;
+        }
+        activeAdminSecret = passInput;
+        document.getElementById('admin-password-input').value = '';
+        openAdminModal();
+        showToast('Admin Generator unlocked!');
+      } catch (e) {
+        errEl.textContent = 'Unable to verify password: ' + (e.message || e);
+        errEl.style.display = 'block';
+      }
+    }
+
+    async function generateProUnlockCode() {
+      const errEl = document.getElementById('admin-gen-error');
+      errEl.style.display = 'none';
+      const rawReq = document.getElementById('admin-req-id').value;
+      const cleanReq = normalizeRequestId(rawReq);
+      if (!/^SHJ-[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(cleanReq)) {
+        errEl.textContent = 'Enter a valid Request ID like SHJ-XXXX-XXXX.';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (!activeAdminSecret) {
+        openAdminModal();
+        return;
+      }
+
+      let code = '';
+      if (selectedAdminPlan === 'L') {
+        const mac = await hmacSha256Bytes(activeAdminSecret, cleanReq + '|L|LIFETIME');
+        const sig = encodeBytesBase32(mac, 10);
+        code = 'PRO-L-' + sig.slice(0, 5) + '-' + sig.slice(5, 10);
+      } else {
+        const todayIdx = Math.max(0, Math.min(32767, Math.floor(Date.now() / 86400000) - ORIGIN_EPOCH_DAY));
+        const dayCode = encodeDayBase32(todayIdx);
+        const mac = await hmacSha256Bytes(activeAdminSecret, cleanReq + '|M|' + todayIdx);
+        const sig = encodeBytesBase32(mac, 8);
+        code = 'PRO-M-' + dayCode + '-' + sig.slice(0, 4) + '-' + sig.slice(4, 8);
+      }
+
+      document.getElementById('admin-generated-code').textContent = code;
+      document.getElementById('admin-output-wrap').style.display = 'flex';
+      const msg = encodeURIComponent(
+        'Shujal Music Player Pro Unlock Key 👑\nRequest ID: ' + cleanReq + '\nUnlock Code: ' + code + '\nOpen Settings > Go Pro > Enter Unlock Code.'
+      );
+      document.getElementById('admin-wa-send').href = 'https://wa.me/?text=' + msg;
+    }
+
+    async function copyGeneratedCode() {
+      const code = document.getElementById('admin-generated-code').textContent;
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast('Unlock Code copied!');
+      } catch (e) {
+        showToast(code);
       }
     }
 

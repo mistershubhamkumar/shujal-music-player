@@ -24,10 +24,11 @@ import com.google.android.gms.ads.AdView
 @Composable
 fun AdMobBanner(
     modifier: Modifier = Modifier,
-    adUnitId: String = AdMobManager.bannerUnitId
+    adUnitId: String = AdMobManager.bannerUnitId,
+    isPro: Boolean = AdMobManager.isProUser
 ) {
     val isPreview = LocalInspectionMode.current
-    if (isPreview) return
+    if (isPreview || isPro || AdMobManager.isProUser) return
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current

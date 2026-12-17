@@ -256,34 +256,95 @@ class ShujalMusicUnitTest {
     }
 
     @Test
-    fun geniusLyricsParser_extractsCleanLyricsAndStripsHeaders() {
-        val sampleHtml = """
-            <html><body>
-            <div data-lyrics-container="true" class="Lyrics__Container">
-                <div data-exclude-from-selection="true">12 Contributors • Tum Hi Ho Lyrics</div>
-                [Verse 1]<br/>Hum tere bin ab reh nahi sakte<br/>Tere bina kya wajood mera&#x27;s &amp; more
-            </div>
-            <div data-lyrics-container="true">
-                [Chorus]<br/>Kyunki tum hi ho &ldquo;Ab tum hi ho&rdquo;
-            </div>
-            </body></html>
-        """.trimIndent()
+    fun proLicenseManager_generatesAndVerifiesPerDeviceMonthlyAndLifetimeCodes() {
+        val secret = "TEST_ADMIN_SECRET_2026"
+        val reqA = com.example.pro.ProLicenseManager.computeRequestIdFromSeed("device-a-12345")
+        val reqB = com.example.pro.ProLicenseManager.computeRequestIdFromSeed("device-b-99999")
+        assertTrue(reqA.startsWith("SHJ-"))
+        assertTrue(reqA != reqB)
 
-        val extracted = OnlineMusicRepository.extractGeniusLyricsFromHtml(sampleHtml)
-        assertFalse(extracted.contains("12 Contributors"))
-        assertTrue(extracted.contains("[Verse 1]"))
-        assertTrue(extracted.contains("Hum tere bin ab reh nahi sakte"))
-        assertTrue(extracted.contains("mera's & more"))
-        assertTrue(extracted.contains("[Chorus]"))
-        assertTrue(extracted.contains("“Ab tum hi ho”"))
-
-        assertEquals(
-            "Tum Hi Ho",
-            OnlineMusicRepository.cleanTrackTitleForGenius("Tum Hi Ho (Official Full Video Song) [4K].mp3")
+        val lifetimeCode = com.example.pro.ProLicenseManager.generateUnlockCode(
+            secret = secret,
+            requestId = reqA,
+            plan = com.example.pro.ProPlan.LIFETIME
         )
-        assertFalse(OnlineMusicRepository.isValidGeniusToken("YOUR_GENIUS_ACCESS_TOKEN"))
-        assertFalse(OnlineMusicRepository.isValidGeniusToken(""))
-        assertTrue(OnlineMusicRepository.isValidGeniusToken("valid_sample_token_1234567890"))
+        assertTrue(lifetimeCode.startsWith("PRO-L-"))
+        val lifetimeRes = com.example.pro.ProLicenseManager.verifyUnlockCode(
+            code = lifetimeCode,
+            requestId = reqA,
+            secret = secret
+        )
+        assertTrue(lifetimeRes is com.example.pro.ProVerificationResult.ValidLifetime)
+
+        // Code from Device A must be rejected on Device B
+        val wrongDevice = com.example.pro.ProLicenseManager.verifyUnlockCode(
+            code = lifetimeCode,
+            requestId = reqB,
+            secret = secret
+        )
+        assertTrue(wrongDevice is com.example.pro.ProVerificationResult.Invalid)
+
+        // Monthly code valid within 30 days and expires after 31 days
+        val issueDay = 500L
+        val issueMs = (com.example.pro.ProLicenseManager.ORIGIN_EPOCH_DAY + issueDay) * 86_400_000L + 10_000L
+        val monthlyCode = com.example.pro.ProLicenseManager.generateUnlockCode(
+            secret = secret,
+            requestId = reqA,
+            plan = com.example.pro.ProPlan.MONTHLY,
+            issueDay = issueDay
+        )
+        assertTrue(monthlyCode.startsWith("PRO-M-"))
+        val monthlyActive = com.example.pro.ProLicenseManager.verifyUnlockCode(
+            code = monthlyCode,
+            requestId = reqA,
+            secret = secret,
+            nowMs = issueMs + 5 * 86_400_000L
+        )
+        assertTrue(monthlyActive is com.example.pro.ProVerificationResult.ValidMonthly)
+
+        val monthlyExpired = com.example.pro.ProLicenseManager.verifyUnlockCode(
+            code = monthlyCode,
+            requestId = reqA,
+            secret = secret,
+            nowMs = issueMs + 32 * 86_400_000L
+        )
+        assertTrue(monthlyExpired is com.example.pro.ProVerificationResult.Expired)
+
+        // Clock rollback guard
+        val rollback = com.example.pro.ProLicenseManager.verifyUnlockCode(
+            code = monthlyCode,
+            requestId = reqA,
+            secret = secret,
+            nowMs = issueMs,
+            lastSeenClockMs = issueMs + 10 * 86_400_000L
+        )
+        assertTrue(rollback is com.example.pro.ProVerificationResult.Invalid)
+
+        // Vault PIN hashing & UPI payment URI
+        val pinHash = com.example.pro.ProLicenseManager.hashPin("4321")
+        assertTrue(com.example.pro.ProLicenseManager.verifyPin("4321", pinHash))
+        assertFalse(com.example.pro.ProLicenseManager.verifyPin("9999", pinHash))
+
+        val upi = com.example.pro.ProLicenseManager.buildUpiPaymentUri(
+            upiId = "test@okicici",
+            payeeName = "Shubham",
+            plan = com.example.pro.ProPlan.MONTHLY,
+            requestId = reqA
+        )
+        assertTrue(upi.startsWith("upi://pay?pa=test%40okicici"))
+        assertTrue(upi.contains("am=1.00"))
+    }
+
+    @Test
+    fun lyricsSourceMode_andFreeThemeCatalog_excludeGeniusAndGateProThemes() {
+        val modes = com.example.model.LyricsSourceMode.entries
+        assertEquals(1, modes.size)
+        assertEquals(com.example.model.LyricsSourceMode.SYNCED_LRC, modes.first())
+        assertFalse(modes.any { it.name.contains("GENIUS", ignoreCase = true) })
+        assertTrue(ThemeCatalog.isFreeTheme("classic_mist"))
+        assertTrue(ThemeCatalog.isFreeTheme("obsidian_glass"))
+        assertFalse(ThemeCatalog.isFreeTheme("amoled_black"))
+        assertEquals(0xFF000000L, ThemeCatalog.findById("amoled_black").darkBg.value.toLong() ushr 32)
     }
 
     @Test

@@ -78,6 +78,7 @@ fun ExploreOnlineScreen(
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onOpenTrackOptions: (Track) -> Unit,
+    isPro: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(Unit) {
@@ -133,7 +134,7 @@ fun ExploreOnlineScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "online_ad_banner") {
-                AdMobBanner()
+                AdMobBanner(isPro = isPro)
             }
             when (selectedTab) {
                 ExploreTab.SEARCH -> {

@@ -24,7 +24,9 @@ fun ShujalMusicTheme(
     themeId: String = "obsidian_glass",
     appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.LIGHT,
     customAccentArgb: Long? = null,
-    darkTheme: Boolean = when (appearanceMode) {
+    darkTheme: Boolean = if (themeId == "amoled_black") {
+        true
+    } else when (appearanceMode) {
         ThemeAppearanceMode.DARK -> true
         ThemeAppearanceMode.LIGHT -> false
         ThemeAppearanceMode.SYSTEM -> isSystemInDarkTheme()

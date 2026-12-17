@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -83,8 +84,10 @@ import com.example.ads.AdMobManager
 import com.example.data.local.PlaylistEntity
 import com.example.model.RingLightAction
 import com.example.model.Track
+import com.example.model.TrackSourceType
 import com.example.model.VideoItem
 import com.example.overlay.FloatingOverlayManager
+import com.example.player.ShakeDetector
 import com.example.ui.components.DynamicIslandBubble
 import com.example.ui.components.DynamicIslandCapsule
 import com.example.ui.components.InAppCameraRingLightLayer
@@ -94,9 +97,11 @@ import com.example.ui.components.RingLightHardwareHelper
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.EditTrackTagsDialog
 import com.example.ui.screens.ExploreOnlineScreen
+import com.example.ui.screens.GoProScreen
 import com.example.ui.screens.HomePlayerScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingScreen
+import com.example.ui.screens.ProToolsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TrackOptionsSheet
 import com.example.ui.screens.VideoPlayerScreen
@@ -158,6 +163,7 @@ fun ShujalMusicRoot(
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+    val proEntitlement by viewModel.proEntitlement.collectAsStateWithLifecycle()
 
     val isScanningVideos by viewModel.isScanningVideos.collectAsStateWithLifecycle()
     val offlineVideos by viewModel.offlineVideos.collectAsStateWithLifecycle()
@@ -173,6 +179,12 @@ fun ShujalMusicRoot(
     var hasAudioPermission by remember { mutableStateOf(checkAudioPermission(context)) }
     var hasVideoPermission by remember { mutableStateOf(checkVideoPermission(context)) }
     var showNowPlaying by remember { mutableStateOf(openNowPlayingOnLaunch && playback.currentTrack != null) }
+    var showGoProReason by remember { mutableStateOf<String?>(null) }
+    var showProTools by remember { mutableStateOf(false) }
+    var pendingCoverPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
+    val playlistCovers = remember(prefs.customPlaylistCoversJson) {
+        viewModel.decodePlaylistCovers(prefs.customPlaylistCoversJson)
+    }
     var optionsTrack by remember { mutableStateOf<Track?>(null) }
     var editingTagsTrack by remember { mutableStateOf<Track?>(null) }
     var pendingM3uPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -277,6 +289,22 @@ fun ShujalMusicRoot(
             viewModel.importLrcFile(target, uri)
         }
         pendingLrcTrack = null
+    }
+
+    val pickPlaylistCoverLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val targetPl = pendingCoverPlaylist
+        if (uri != null && targetPl != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.setPlaylistCover(targetPl.id, uri.toString())
+        }
+        pendingCoverPlaylist = null
     }
 
     val shareTracks: (List<Track>) -> Unit = { tracks ->
@@ -452,6 +480,22 @@ fun ShujalMusicRoot(
         statusBanner?.let {
             snackbarHostState.showSnackbar(it)
             viewModel.clearMessage()
+        }
+    }
+
+    LaunchedEffect(proEntitlement.isPro) {
+        AdMobManager.isProUser = proEntitlement.isPro
+    }
+
+    DisposableEffect(proEntitlement.isPro, prefs.shakeToSkipEnabled) {
+        if (proEntitlement.isPro && prefs.shakeToSkipEnabled) {
+            val detector = ShakeDetector(context) {
+                viewModel.skipNext()
+            }
+            detector.start()
+            onDispose { detector.stop() }
+        } else {
+            onDispose {}
         }
     }
 
@@ -716,7 +760,9 @@ fun ShujalMusicRoot(
                                                     restoreState = true
                                                 }
                                             },
-                                            onOpenSafFile = { openAudioFileLauncher.launch(arrayOf("audio/*")) }
+                                            onOpenSafFile = { openAudioFileLauncher.launch(arrayOf("audio/*")) },
+                                            isPro = proEntitlement.isPro,
+                                            onRequestPro = { reason -> showGoProReason = reason }
                                         )
                                     }
 
@@ -747,6 +793,16 @@ fun ShujalMusicRoot(
                                             onExcludeFolder = viewModel::excludeFolder,
                                             onShareSelectedTracks = shareTracks,
                                             onDeleteSelectedTracks = deleteTracks,
+                                            isPro = proEntitlement.isPro,
+                                            playlistCovers = playlistCovers,
+                                            onPickPlaylistCover = { pl ->
+                                                pendingCoverPlaylist = pl
+                                                pickPlaylistCoverLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            },
+                                            onOpenProTools = { showProTools = true },
+                                            onRequestPro = { reason -> showGoProReason = reason },
                                             onlineContent = {
                                                 ExploreOnlineScreen(
                                                     onlineSearchState = onlineSearchState,
@@ -763,7 +819,8 @@ fun ShujalMusicRoot(
                                                     onClearSearchHistory = viewModel::clearSearchHistory,
                                                     onPlayTracks = viewModel::playTracks,
                                                     onToggleFavorite = viewModel::toggleFavorite,
-                                                    onOpenTrackOptions = { optionsTrack = it }
+                                                    onOpenTrackOptions = { optionsTrack = it },
+                                                    isPro = proEntitlement.isPro
                                                 )
                                             }
                                         )
@@ -806,16 +863,21 @@ fun ShujalMusicRoot(
                                                 }
                                             },
                                             onDeleteVideo = deleteVideo,
-                                            onClearVideoHistory = viewModel::clearVideoHistory
+                                            onClearVideoHistory = viewModel::clearVideoHistory,
+                                            isPro = proEntitlement.isPro
                                         )
                                     }
 
                                     composable<SettingsRoute> {
                                         SettingsScreen(
                                             prefs = prefs,
+                                            entitlement = proEntitlement,
                                             sleepTimerRemainingMs = playback.sleepTimerRemainingMs,
                                             excludedFolders = excludedFolders,
                                             duplicates = viewModel.detectDuplicates(),
+                                            onOpenGoPro = { reason -> showGoProReason = reason },
+                                            onOpenProTools = { showProTools = true },
+                                            onSetShakeToSkip = viewModel::setShakeToSkip,
                                             onSelectTheme = viewModel::selectTheme,
                                             onSetAppearance = viewModel::setAppearanceMode,
                                             onSetCustomAccent = viewModel::setCustomAccent,
@@ -925,7 +987,9 @@ fun ShujalMusicRoot(
                         pendingLrcTrack = tr
                         importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     },
-                    onSaveManualLyrics = viewModel::saveManualLyrics
+                    onSaveManualLyrics = viewModel::saveManualLyrics,
+                    isPro = proEntitlement.isPro,
+                    onRequestPro = { reason -> showGoProReason = reason }
                 )
             }
 
@@ -941,6 +1005,26 @@ fun ShujalMusicRoot(
                     currentIndex = activeVideoIndex.coerceIn(0, (activeVideoQueue.size - 1).coerceAtLeast(0)),
                     favoriteVideoIds = favoriteVideoIds,
                     progressList = videoProgressList,
+                    isPro = proEntitlement.isPro,
+                    onRequestPro = { reason -> showGoProReason = reason },
+                    onPlayVideoInBackgroundAudio = { vid, streamUri, posMs ->
+                        val audioUri = streamUri ?: vid.uri
+                        val track = Track(
+                            id = "vid_bg_${vid.id}",
+                            title = vid.title,
+                            artist = vid.subtitle,
+                            album = "Video Background Audio",
+                            durationMs = vid.durationMs,
+                            uri = audioUri,
+                            artworkUri = vid.thumbnailUri,
+                            sourceType = TrackSourceType.EXTERNAL_URI
+                        )
+                        viewModel.playSingleTrack(track)
+                        if (posMs > 1000L) {
+                            viewModel.seekTo(posMs)
+                        }
+                        viewModel.showMessage("Playing video audio in background")
+                    },
                     onSwitchVideo = viewModel::switchVideoQueueIndex,
                     onClose = viewModel::closeVideoPlayer,
                     onSaveProgress = viewModel::saveVideoProgress,
@@ -1125,6 +1209,71 @@ fun ShujalMusicRoot(
                         }
                     },
                     onDismiss = viewModel::dismissUpdateDialog
+                )
+            }
+
+            // Exclusive Pro Tools Suite (Vault, Trimmer, Ringtone, Video-to-MP3, Audio Info, QR Share, Duplicates)
+            AnimatedVisibility(
+                visible = showProTools && proEntitlement.isPro,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
+                BackHandler { showProTools = false }
+                ProToolsScreen(
+                    localTracks = localTracks,
+                    currentTrack = playback.currentTrack,
+                    offlineVideos = offlineVideos,
+                    playlists = playlists,
+                    playlistRefs = playlistRefs,
+                    duplicates = viewModel.detectDuplicates(),
+                    privateVaultPinHash = prefs.privateVaultPinHash,
+                    onSetPrivateVaultPinHash = viewModel::setPrivateVaultPinHash,
+                    onPlayVaultTrack = { tr ->
+                        viewModel.playSingleTrack(tr)
+                        showProTools = false
+                    },
+                    onPlayVaultVideo = { vid ->
+                        viewModel.playVideos(listOf(vid), 0)
+                        showProTools = false
+                    },
+                    onSetRingtone = { selected ->
+                        if (!viewModel.canWriteSystemSettings() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            context.startActivity(intent)
+                            viewModel.showMessage("Allow ringtone changes in system screen")
+                        } else {
+                            viewModel.setAsRingtone(selected)
+                        }
+                    },
+                    onDeleteDuplicateTracks = deleteTracks,
+                    onRescanMedia = viewModel::scanDeviceLibrary,
+                    onShowMessage = viewModel::showMessage,
+                    onClose = { showProTools = false }
+                )
+            }
+
+            // Shujal Pro Purchase (UPI ₹1 / ₹10) & Per-Device Code Activation Screen
+            AnimatedVisibility(
+                visible = showGoProReason != null,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
+                BackHandler { showGoProReason = null }
+                GoProScreen(
+                    entitlement = proEntitlement,
+                    lockedReason = showGoProReason?.takeIf { it.isNotBlank() },
+                    onActivateCode = viewModel::activateProCode,
+                    onOpenProTools = {
+                        showGoProReason = null
+                        if (proEntitlement.isPro) {
+                            showProTools = true
+                        }
+                    },
+                    onShowMessage = viewModel::showMessage,
+                    onClose = { showGoProReason = null }
                 )
             }
         }

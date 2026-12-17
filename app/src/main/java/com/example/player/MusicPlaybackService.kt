@@ -338,7 +338,7 @@ class MusicPlaybackService : MediaSessionService() {
                 crossfadeSec = prefs.crossfadeSeconds
                 player.pauseAtEndOfMediaItems = !prefs.gaplessEnabled
                 player.playbackParameters = PlaybackParameters(
-                    prefs.playbackSpeed.coerceIn(0.5f, 2f),
+                    prefs.playbackSpeed.coerceIn(0.25f, 4f),
                     prefs.playbackPitch.coerceIn(0.5f, 2f)
                 )
                 if (player.shuffleModeEnabled != prefs.shuffleEnabled) {

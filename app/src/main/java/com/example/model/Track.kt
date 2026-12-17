@@ -74,7 +74,6 @@ data class RadioStation(
 )
 
 enum class LyricsSourceMode(val label: String) {
-    GENIUS("Genius.com"),
     SYNCED_LRC("Synced LRC")
 }
 

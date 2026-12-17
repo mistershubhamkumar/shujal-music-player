@@ -54,8 +54,25 @@ object ThemeCatalog {
         "Abyss" to Color(0xFF060E18)
     )
 
+    private val amoledBlack = ShujalThemePreset(
+        id = "amoled_black",
+        name = "AMOLED Black",
+        primary = Color(0xFF38BDF8),
+        secondary = Color(0xFFA855F7),
+        tertiary = Color(0xFF22D3EE),
+        darkBg = Color(0xFF000000),
+        darkSurface = Color(0xFF07080C),
+        lightBg = Color(0xFF000000),
+        lightSurface = Color(0xFF07080C)
+    )
+
+    private val freeThemeIds = setOf("classic_mist", "obsidian_glass", "apple_crimson")
+
+    fun isFreeTheme(id: String): Boolean = id in freeThemeIds
+
     val allThemes: List<ShujalThemePreset> = buildList {
         add(classicMist)
+        add(amoledBlack)
         basePalettes.forEachIndexed { idx, (triple, tertiary) ->
             val (baseName, primary, secondary) = triple
             variants.forEachIndexed { vIdx, (variantName, bg) ->

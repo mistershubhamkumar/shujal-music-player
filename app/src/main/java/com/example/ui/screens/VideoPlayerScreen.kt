@@ -3,13 +3,22 @@ package com.example.ui.screens
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.util.Rational
+import android.view.PixelCopy
+import android.view.SurfaceView
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -62,11 +71,14 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -128,6 +140,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import com.example.data.local.VideoPlaybackProgressEntity
 import com.example.model.VideoItem
 import com.example.model.VideoResizeOption
@@ -155,6 +168,9 @@ fun VideoPlayerScreen(
     currentIndex: Int,
     favoriteVideoIds: Set<String>,
     progressList: List<VideoPlaybackProgressEntity>,
+    isPro: Boolean = false,
+    onRequestPro: (String) -> Unit = {},
+    onPlayVideoInBackgroundAudio: ((VideoItem, String?, Long) -> Unit)? = null,
     onSwitchVideo: (Int) -> Unit,
     onClose: () -> Unit,
     onSaveProgress: (VideoItem, Long, Long) -> Unit,
@@ -198,6 +214,14 @@ fun VideoPlayerScreen(
     var showInfoDialog by remember { mutableStateOf(false) }
 
     var currentTracks by remember { mutableStateOf(Tracks.EMPTY) }
+
+    // Pro Video Controls state
+    var audioBoostMb by remember { mutableIntStateOf(0) }
+    var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
+    var abStartMs by remember(video.id) { mutableStateOf<Long?>(null) }
+    var abEndMs by remember(video.id) { mutableStateOf<Long?>(null) }
+    var subtitleScale by remember { mutableFloatStateOf(1.0f) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
     // Gesture overlay state
     var gestureHud by remember { mutableStateOf(ActiveGestureHud.NONE) }
@@ -370,6 +394,7 @@ fun VideoPlayerScreen(
         exoPlayer.addListener(listener)
         onDispose {
             onSaveProgress(video, positionMs, durationMs)
+            runCatching { loudnessEnhancer?.release() }
             exoPlayer.removeListener(listener)
             exoPlayer.release()
             runCatching { ytWebView?.destroy() }
@@ -377,8 +402,23 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Periodic progress polling + database progress saving
-    LaunchedEffect(video.id, exoPlayer, useYouTubeEmbed) {
+    LaunchedEffect(audioBoostMb, isPro, useYouTubeEmbed) {
+        if (!isPro || audioBoostMb <= 0 || useYouTubeEmbed) {
+            runCatching { loudnessEnhancer?.enabled = false }
+            return@LaunchedEffect
+        }
+        val sessionId = exoPlayer.audioSessionId
+        if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+            runCatching {
+                val enhancer = loudnessEnhancer ?: LoudnessEnhancer(sessionId).also { loudnessEnhancer = it }
+                enhancer.setTargetGain(audioBoostMb)
+                enhancer.enabled = true
+            }
+        }
+    }
+
+    // Periodic progress polling + A-B Repeat loop + database progress saving
+    LaunchedEffect(video.id, exoPlayer, useYouTubeEmbed, abStartMs, abEndMs) {
         var counter = 0
         while (true) {
             if (!useYouTubeEmbed) {
@@ -386,6 +426,11 @@ fun VideoPlayerScreen(
                 val dur = exoPlayer.duration.coerceAtLeast(video.durationMs).coerceAtLeast(1L)
                 positionMs = pos
                 durationMs = dur
+                val startA = abStartMs
+                val endB = abEndMs
+                if (isPro && startA != null && endB != null && endB > startA + 400L && pos >= endB) {
+                    exoPlayer.seekTo(startA)
+                }
                 if (isPlaying && counter % 6 == 0) {
                     onSaveProgress(video, pos, dur)
                 }
@@ -526,15 +571,18 @@ fun VideoPlayerScreen(
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         player = exoPlayer
+                        playerViewRef = this
                     }
                 },
                 update = { pv ->
+                    playerViewRef = pv
                     pv.player = exoPlayer
                     pv.resizeMode = when (resizeOption) {
                         VideoResizeOption.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                         VideoResizeOption.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                         VideoResizeOption.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     }
+                    pv.subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -849,14 +897,22 @@ fun VideoPlayerScreen(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
                                 IconButton(
                                     onClick = {
-                                        val params = PictureInPictureParams.Builder()
-                                            .setAspectRatio(Rational(16, 9))
-                                            .build()
-                                        runCatching { activity.enterPictureInPictureMode(params) }
+                                        if (!isPro) {
+                                            onRequestPro("Picture-in-Picture Video Mode is a Pro feature 👑")
+                                        } else {
+                                            val params = PictureInPictureParams.Builder()
+                                                .setAspectRatio(Rational(16, 9))
+                                                .build()
+                                            runCatching { activity.enterPictureInPictureMode(params) }
+                                        }
                                     },
                                     modifier = Modifier.minimumInteractiveComponentSize().testTag("video_pip_button")
                                 ) {
-                                    Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Picture in Picture", tint = Color.White)
+                                    Icon(
+                                        Icons.Rounded.PictureInPictureAlt,
+                                        contentDescription = "Picture in Picture",
+                                        tint = if (isPro) Color.White else Color.White.copy(alpha = 0.65f)
+                                    )
                                 }
                             }
                             IconButton(
@@ -1051,8 +1107,11 @@ fun VideoPlayerScreen(
                         item {
                             VideoFeaturePill(
                                 icon = Icons.Rounded.Lock,
-                                label = "Lock",
-                                onClick = { isLocked = true }
+                                label = if (isPro) "Lock" else "Lock 👑",
+                                onClick = {
+                                    if (!isPro) onRequestPro("Video Touch Lock is a Pro feature 👑")
+                                    else isLocked = true
+                                }
                             )
                         }
                         item {
@@ -1095,6 +1154,100 @@ fun VideoPlayerScreen(
                                 active = isMuted,
                                 onClick = { isMuted = !isMuted }
                             )
+                        }
+                        if (!useYouTubeEmbed && onPlayVideoInBackgroundAudio != null) {
+                            item {
+                                VideoFeaturePill(
+                                    icon = Icons.Rounded.Headphones,
+                                    label = if (isPro) "Bg Audio" else "Bg Audio 👑",
+                                    onClick = {
+                                        if (!isPro) {
+                                            onRequestPro("Background Video Audio Playback is a Pro feature 👑")
+                                        } else {
+                                            val curPos = exoPlayer.currentPosition.coerceAtLeast(positionMs)
+                                            onPlayVideoInBackgroundAudio(video, resolvedStreamUri, curPos)
+                                            onClose()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        if (!useYouTubeEmbed) {
+                            item {
+                                VideoFeaturePill(
+                                    icon = Icons.Rounded.GraphicEq,
+                                    label = when {
+                                        !isPro -> "Boost 👑"
+                                        audioBoostMb > 0 -> "Boost +${audioBoostMb / 100}dB"
+                                        else -> "Boost"
+                                    },
+                                    active = isPro && audioBoostMb > 0,
+                                    onClick = {
+                                        if (!isPro) {
+                                            onRequestPro("Video Audio Boost is a Pro feature 👑")
+                                        } else {
+                                            audioBoostMb = when (audioBoostMb) {
+                                                0 -> 600
+                                                600 -> 1200
+                                                1200 -> 1500
+                                                else -> 0
+                                            }
+                                            onShowMessage(
+                                                if (audioBoostMb == 0) "Audio Boost Off"
+                                                else "Audio Boost +${audioBoostMb / 100} dB"
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                            item {
+                                val abLabel = when {
+                                    !isPro -> "A-B 👑"
+                                    abStartMs == null -> "A-B Loop"
+                                    abEndMs == null -> "Set B"
+                                    else -> "A-B On"
+                                }
+                                VideoFeaturePill(
+                                    icon = Icons.Rounded.RepeatOne,
+                                    label = abLabel,
+                                    active = isPro && abStartMs != null,
+                                    onClick = {
+                                        if (!isPro) {
+                                            onRequestPro("A-B Repeat Loop is a Pro feature 👑")
+                                        } else if (abStartMs == null) {
+                                            abStartMs = exoPlayer.currentPosition
+                                            abEndMs = null
+                                            onShowMessage("Point A set at ${formatTimeMs(abStartMs!!)}")
+                                        } else if (abEndMs == null) {
+                                            val cur = exoPlayer.currentPosition
+                                            if (cur > abStartMs!! + 500L) {
+                                                abEndMs = cur
+                                                exoPlayer.seekTo(abStartMs!!)
+                                                onShowMessage("Looping A-B (${formatTimeMs(abStartMs!!)} - ${formatTimeMs(cur)})")
+                                            } else {
+                                                onShowMessage("Move forward at least 1s before setting Point B")
+                                            }
+                                        } else {
+                                            abStartMs = null
+                                            abEndMs = null
+                                            onShowMessage("A-B Repeat cleared")
+                                        }
+                                    }
+                                )
+                            }
+                            item {
+                                VideoFeaturePill(
+                                    icon = Icons.Rounded.PhotoCamera,
+                                    label = if (isPro) "Snapshot" else "Snap 👑",
+                                    onClick = {
+                                        if (!isPro) {
+                                            onRequestPro("Video Frame Capture is a Pro feature 👑")
+                                        } else {
+                                            captureVideoFrame(context, playerViewRef, video.title, onShowMessage)
+                                        }
+                                    }
+                                )
+                            }
                         }
                         item {
                             VideoFeaturePill(
@@ -1142,20 +1295,35 @@ fun VideoPlayerScreen(
     }
 
     if (showSpeedDialog) {
-        val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
         AlertDialog(
             onDismissRequest = { showSpeedDialog = false },
             title = { Text("Playback Speed") },
             text = {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(speeds) { s ->
-                        FilterChip(
-                            selected = speed == s,
-                            onClick = {
-                                speed = s
-                                showSpeedDialog = false
-                            },
-                            label = { Text("${s}x") }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(speeds) { s ->
+                            val proOnlySpeed = s < 0.5f || s > 2.0f
+                            FilterChip(
+                                selected = speed == s,
+                                onClick = {
+                                    if (proOnlySpeed && !isPro) {
+                                        showSpeedDialog = false
+                                        onRequestPro("Playback speed 0.25x & 2.5x-4x requires Shujal Pro 👑")
+                                    } else {
+                                        speed = s
+                                        showSpeedDialog = false
+                                    }
+                                },
+                                label = { Text(if (proOnlySpeed && !isPro) "${s}x 👑" else "${s}x") }
+                            )
+                        }
+                    }
+                    if (!isPro) {
+                        Text(
+                            "Free supports 0.5x-2.0x. Upgrade to Pro for 0.25x-4.0x.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1316,6 +1484,30 @@ fun VideoPlayerScreen(
                         }
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (isPro) "Subtitle Size:" else "Subtitle Size 👑:",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    listOf(0.8f to "Small", 1.0f to "Normal", 1.35f to "Large").forEach { (scaleVal, label) ->
+                        FilterChip(
+                            selected = kotlin.math.abs(subtitleScale - scaleVal) < 0.05f,
+                            onClick = {
+                                if (!isPro && scaleVal != 1.0f) {
+                                    showTracksSheet = false
+                                    onRequestPro("Subtitle Size & Customization is a Pro feature 👑")
+                                } else {
+                                    subtitleScale = scaleVal
+                                }
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1438,5 +1630,65 @@ internal fun detectSubtitleMimeType(uriString: String): String {
         clean.endsWith(".ttml") || clean.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
         else -> MimeTypes.APPLICATION_SUBRIP
     }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun captureVideoFrame(
+    context: Context,
+    playerView: PlayerView?,
+    title: String,
+    onResult: (String) -> Unit
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        onResult("Frame capture requires Android 8.0 or newer")
+        return
+    }
+    val surfaceView = playerView?.videoSurfaceView as? SurfaceView
+    if (surfaceView == null || surfaceView.width <= 0 || surfaceView.height <= 0) {
+        onResult("Video surface not ready for snapshot")
+        return
+    }
+    val bitmap = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+    PixelCopy.request(
+        surfaceView,
+        bitmap,
+        { copyResult ->
+            if (copyResult == PixelCopy.SUCCESS) {
+                val cleanName = title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(32).ifBlank { "Frame" }
+                val fileName = "${cleanName}_${System.currentTimeMillis()}.png"
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ShujalFrames")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    runCatching {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            values.clear()
+                            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                        }
+                        onResult("Frame saved to Pictures/ShujalFrames!")
+                    }.onFailure {
+                        onResult("Failed to save captured frame")
+                    }
+                } else {
+                    onResult("Could not save frame to Pictures")
+                }
+            } else {
+                onResult("Could not capture video frame")
+            }
+            bitmap.recycle()
+        },
+        Handler(Looper.getMainLooper())
+    )
 }
 

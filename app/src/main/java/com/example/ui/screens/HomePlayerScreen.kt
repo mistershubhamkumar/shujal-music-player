@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -122,6 +123,8 @@ fun HomePlayerScreen(
     onSaveManualLyrics: (Track, String) -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSafFile: () -> Unit,
+    isPro: Boolean = false,
+    onRequestPro: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val track = snapshot.currentTrack
@@ -174,7 +177,15 @@ fun HomePlayerScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             GlassCircleIconButton(
-                onClick = { if (track != null) lyricsMode = !lyricsMode },
+                onClick = {
+                    if (track != null) {
+                        if (!lyricsMode && !isPro) {
+                            onRequestPro("Unlock Synchronized Lyrics with Shujal Pro 👑 (₹1/mo or ₹10 Lifetime)")
+                        } else {
+                            lyricsMode = !lyricsMode
+                        }
+                    }
+                },
                 sizeDp = 48.dp,
                 visualSizeDp = 42.dp,
                 isHighlighted = lyricsMode
@@ -186,14 +197,55 @@ fun HomePlayerScreen(
                 )
             }
 
-            Text(
-                text = "Play Music",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = onSurface
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Play Music",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = onSurface
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (isPro) Color(0xFF22C55E).copy(alpha = 0.2f)
+                            else Color(0xFFF59E0B).copy(alpha = 0.2f)
+                        )
+                        .border(
+                            1.dp,
+                            if (isPro) Color(0xFF22C55E) else Color(0xFFF59E0B),
+                            RoundedCornerShape(999.dp)
+                        )
+                        .minimumInteractiveComponentSize()
+                        .clickable { onRequestPro("") }
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .testTag("home_pro_pill"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.WorkspacePremium,
+                            contentDescription = if (isPro) "Pro Active" else "Go Pro",
+                            tint = if (isPro) Color(0xFF22C55E) else Color(0xFFF59E0B),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (isPro) "PRO" else "PRO",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isPro) Color(0xFF22C55E) else Color(0xFFF59E0B)
+                        )
+                    }
+                }
+            }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 IconButton(
                     onClick = { showSleepDialog = true },
                     modifier = Modifier.minimumInteractiveComponentSize().testTag("home_sleep_button")

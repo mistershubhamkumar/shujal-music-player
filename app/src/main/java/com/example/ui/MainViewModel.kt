@@ -49,9 +49,13 @@ import com.example.model.ThemeAppearanceMode
 import com.example.model.Track
 import com.example.model.TrackSourceType
 import com.example.model.VideoItem
+import com.example.ads.AdMobManager
 import com.example.player.MusicPlayerController
 import com.example.player.PlaybackSnapshot
 import com.example.player.PlaybackStateHolder
+import com.example.pro.ProEntitlement
+import com.example.pro.ProLicenseManager
+import com.example.pro.ProVerificationResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +66,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.util.UUID
 
 sealed interface AsyncLoadState<out T> {
     data object Idle : AsyncLoadState<Nothing>
@@ -84,6 +90,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val preferences: StateFlow<UserPreferences> = prefsRepo.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
+
+    private val _deviceRequestId = MutableStateFlow(
+        ProLicenseManager.computeDeviceRequestId(application, "")
+    )
+
+    val proEntitlement: StateFlow<ProEntitlement> = combine(
+        preferences,
+        _deviceRequestId
+    ) { prefs, reqId ->
+        val effectiveReqId = if (prefs.proDeviceSeed.isNotBlank()) {
+            ProLicenseManager.computeDeviceRequestId(application, prefs.proDeviceSeed)
+        } else {
+            reqId
+        }
+        ProLicenseManager.evaluateStoredEntitlement(
+            storedCode = prefs.proUnlockCode,
+            requestId = effectiveReqId,
+            lastSeenClockMs = prefs.proLastClockMs
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        ProEntitlement(isPro = false, requestId = _deviceRequestId.value)
+    )
 
     private val _rawLocalTracks = MutableStateFlow<List<Track>>(emptyList())
     private val _isScanning = MutableStateFlow(false)
@@ -189,7 +219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _lyricsState = MutableStateFlow<AsyncLoadState<LyricsData>>(AsyncLoadState.Idle)
     val lyricsState: StateFlow<AsyncLoadState<LyricsData>> = _lyricsState.asStateFlow()
 
-    private val _lyricsSourceMode = MutableStateFlow(LyricsSourceMode.GENIUS)
+    private val _lyricsSourceMode = MutableStateFlow(LyricsSourceMode.SYNCED_LRC)
     val lyricsSourceMode: StateFlow<LyricsSourceMode> = _lyricsSourceMode.asStateFlow()
 
     private val _statusBanner = MutableStateFlow<String?>(null)
@@ -301,6 +331,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             delay(1800L)
             checkForAppUpdate(userInitiated = false)
+        }
+        viewModelScope.launch {
+            val seed = prefsRepo.ensureProDeviceSeed(UUID.randomUUID().toString())
+            _deviceRequestId.value = ProLicenseManager.computeDeviceRequestId(application, seed)
+            prefsRepo.bumpProClockSeen(System.currentTimeMillis())
+        }
+        viewModelScope.launch {
+            proEntitlement.collect { entitlement ->
+                AdMobManager.isProUser = entitlement.isPro
+            }
         }
         viewModelScope.launch {
             prefsRepo.preferencesFlow.collect { prefs ->
@@ -783,9 +823,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _availableUpdate.value = null
     }
 
-    fun selectTheme(themeId: String) = viewModelScope.launch { prefsRepo.setTheme(themeId) }
+    fun selectTheme(themeId: String) = viewModelScope.launch {
+        prefsRepo.setTheme(themeId)
+        if (themeId == "amoled_black") {
+            prefsRepo.setAppearanceMode(ThemeAppearanceMode.DARK)
+        }
+    }
     fun setAppearanceMode(mode: ThemeAppearanceMode) = viewModelScope.launch { prefsRepo.setAppearanceMode(mode) }
     fun setCustomAccent(argb: Long?) = viewModelScope.launch { prefsRepo.setCustomAccent(argb) }
+
+    fun activateProCode(rawCode: String): Pair<Boolean, String> {
+        val reqId = proEntitlement.value.requestId.ifBlank { _deviceRequestId.value }
+        val now = System.currentTimeMillis()
+        val lastSeen = preferences.value.proLastClockMs
+        return when (val res = ProLicenseManager.verifyUnlockCode(
+            code = rawCode,
+            requestId = reqId,
+            nowMs = now,
+            lastSeenClockMs = lastSeen
+        )) {
+            is ProVerificationResult.ValidLifetime -> {
+                viewModelScope.launch { prefsRepo.saveProUnlockCode(res.normalizedCode, now) }
+                AdMobManager.isProUser = true
+                showMessage("Lifetime Pro activated! Enjoy ad-free Shujal Music 👑")
+                true to "Lifetime Pro Unlocked Forever! All Pro tools & ad-free mode are active."
+            }
+            is ProVerificationResult.ValidMonthly -> {
+                viewModelScope.launch { prefsRepo.saveProUnlockCode(res.normalizedCode, now) }
+                AdMobManager.isProUser = true
+                showMessage("Monthly Pro activated (${res.daysRemaining} days) 👑")
+                true to "Monthly Pro Active (${res.daysRemaining} days remaining)! Enjoy ad-free mode."
+            }
+            is ProVerificationResult.Expired -> false to res.message
+            is ProVerificationResult.Invalid -> false to res.message
+        }
+    }
+
+    fun setShakeToSkip(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.setShakeToSkip(enabled)
+        showMessage(if (enabled) "Shake to change song enabled" else "Shake to change song off")
+    }
+
+    fun setPrivateVaultPinHash(hash: String) = viewModelScope.launch {
+        prefsRepo.setPrivateVaultPinHash(hash)
+    }
+
+    fun setPlaylistCover(playlistId: Long, coverUri: String) = viewModelScope.launch {
+        val currentJson = preferences.value.customPlaylistCoversJson
+        val obj = runCatching { JSONObject(currentJson) }.getOrElse { JSONObject() }
+        obj.put(playlistId.toString(), coverUri)
+        prefsRepo.setCustomPlaylistCoversJson(obj.toString())
+        showMessage("Custom playlist cover updated")
+    }
+
+    fun decodePlaylistCovers(json: String): Map<Long, String> {
+        val map = mutableMapOf<Long, String>()
+        runCatching {
+            val obj = JSONObject(json)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val id = k.toLongOrNull() ?: continue
+                val value = obj.optString(k)
+                if (value.isNotBlank()) map[id] = value
+            }
+        }
+        return map
+    }
     fun setDynamicIslandOverlay(enabled: Boolean) = viewModelScope.launch { prefsRepo.setDynamicIslandOverlay(enabled) }
     fun setDynamicIslandInApp(enabled: Boolean) = viewModelScope.launch { prefsRepo.setDynamicIslandInApp(enabled) }
     fun setDynamicIslandStyle(style: DynamicIslandStyle) {

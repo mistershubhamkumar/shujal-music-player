@@ -1,10 +1,4 @@
 package com.example.ui.components
-
-import android.annotation.SuppressLint
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -63,7 +57,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.example.model.LyricsData
 import com.example.model.LyricsSourceMode
 import com.example.model.Track
@@ -74,7 +67,7 @@ fun SyncedLyricsDisplay(
     track: Track,
     positionMs: Long,
     lyricsState: AsyncLoadState<LyricsData>,
-    lyricsSourceMode: LyricsSourceMode = LyricsSourceMode.GENIUS,
+    lyricsSourceMode: LyricsSourceMode = LyricsSourceMode.SYNCED_LRC,
     onSelectLyricsSource: (LyricsSourceMode) -> Unit = {},
     onRetryFetch: () -> Unit,
     onPickLrcFile: () -> Unit,
@@ -90,7 +83,6 @@ fun SyncedLyricsDisplay(
     val listState = rememberLazyListState()
 
     val successData = (lyricsState as? AsyncLoadState.Success)?.data
-    var preferWebPageView by remember(track.id, lyricsSourceMode) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -126,8 +118,7 @@ fun SyncedLyricsDisplay(
                         text = when {
                             successData?.syncedLines?.isNotEmpty() == true -> "Synced LRC Lyrics"
                             !successData?.sourceName.isNullOrBlank() -> successData!!.sourceName
-                            lyricsSourceMode == LyricsSourceMode.GENIUS -> "Genius.com Lyrics"
-                            else -> "Lyrics"
+                            else -> "Synchronized Lyrics"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -162,53 +153,13 @@ fun SyncedLyricsDisplay(
             }
         }
 
-        // Source Selector Bar: Genius.com | Synced LRC | Web View toggle
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LyricsSourcePill(
-                label = "Genius.com",
-                selected = lyricsSourceMode == LyricsSourceMode.GENIUS,
-                accentColor = Color(0xFFFACC15),
-                onClick = { onSelectLyricsSource(LyricsSourceMode.GENIUS) },
-                modifier = Modifier.testTag("lyrics_source_genius")
-            )
-            LyricsSourcePill(
-                label = "Synced LRC",
-                selected = lyricsSourceMode == LyricsSourceMode.SYNCED_LRC,
-                accentColor = primary,
-                onClick = { onSelectLyricsSource(LyricsSourceMode.SYNCED_LRC) },
-                modifier = Modifier.testTag("lyrics_source_lrc")
-            )
-            if (!successData?.sourceUrl.isNullOrBlank() && successData?.plainLyrics?.isNotBlank() == true) {
-                Spacer(Modifier.weight(1f))
-                LyricsSourcePill(
-                    label = if (preferWebPageView) "Clean Text" else "Genius Web",
-                    selected = preferWebPageView,
-                    accentColor = secondary,
-                    leadingIcon = Icons.Rounded.Language,
-                    onClick = { preferWebPageView = !preferWebPageView },
-                    modifier = Modifier.testTag("lyrics_toggle_web")
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
         when (lyricsState) {
             is AsyncLoadState.Loading -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(34.dp))
                         Text(
-                            text = if (lyricsSourceMode == LyricsSourceMode.GENIUS) {
-                                "Fetching lyrics from Genius.com..."
-                            } else {
-                                "Fetching synced LRC lyrics..."
-                            },
+                            text = "Fetching synchronized lyrics...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = muted
                         )
@@ -250,16 +201,7 @@ fun SyncedLyricsDisplay(
 
             is AsyncLoadState.Success -> {
                 val data = lyricsState.data
-                val showGeniusWeb = !data.sourceUrl.isNullOrBlank() &&
-                    (preferWebPageView || (data.plainLyrics.isBlank() && data.syncedLines.isEmpty()))
-
-                if (showGeniusWeb && data.sourceUrl != null) {
-                    GeniusWebLyricsView(
-                        url = data.sourceUrl,
-                        showTokenHint = data.sourceName.contains("Add Token", ignoreCase = true),
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (data.syncedLines.isNotEmpty()) {
+                if (data.syncedLines.isNotEmpty()) {
                     val activeIdx = data.syncedLines.indexOfLast { it.timeMs <= positionMs }
                     LaunchedEffect(activeIdx, data.trackKey) {
                         val scrollTarget = if (activeIdx >= 0) (activeIdx - 2).coerceAtLeast(0) else 0
@@ -418,107 +360,6 @@ fun SyncedLyricsDisplay(
             }
 
             AsyncLoadState.Idle -> Unit
-        }
-    }
-}
-
-@Composable
-private fun LyricsSourcePill(
-    label: String,
-    selected: Boolean,
-    accentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) accentColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .border(
-                width = 1.dp,
-                color = if (selected) accentColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(999.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        if (leadingIcon != null) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                tint = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(13.dp)
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun GeniusWebLyricsView(
-    url: String,
-    showTokenHint: Boolean,
-    modifier: Modifier = Modifier
-) {
-    var loading by remember(url) { mutableStateOf(true) }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (showTokenHint) {
-            Text(
-                text = "Add GENIUS_ACCESS_TOKEN in AI Studio Secrets for direct text lyrics. Showing live Genius.com page below:",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF10131C))
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean {
-                                val host = request?.url?.host.orEmpty().lowercase()
-                                return !(host == "genius.com" || host.endsWith(".genius.com"))
-                            }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                loading = false
-                            }
-                        }
-                        loadUrl(url)
-                    }
-                },
-                update = { webView ->
-                    if (webView.url != url) {
-                        loading = true
-                        webView.loadUrl(url)
-                    }
-                }
-            )
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center).size(28.dp)
-                )
-            }
         }
     }
 }

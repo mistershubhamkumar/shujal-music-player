@@ -90,10 +90,12 @@ jobs:
 
       - name: Prepare optional Secrets (.env)
         env:
-          GENIUS_ACCESS_TOKEN: ${{ secrets.GENIUS_ACCESS_TOKEN }}
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           ADMOB_BANNER_UNIT_ID: ${{ secrets.ADMOB_BANNER_UNIT_ID }}
           ADMOB_INTERSTITIAL_UNIT_ID: ${{ secrets.ADMOB_INTERSTITIAL_UNIT_ID }}
+          PRO_UPI_ID: ${{ secrets.PRO_UPI_ID }}
+          PRO_UPI_NAME: ${{ secrets.PRO_UPI_NAME }}
+          PRO_ADMIN_SECRET: ${{ secrets.PRO_ADMIN_SECRET }}
         run: |
           python3 - <<'EOF'
           import os
@@ -101,7 +103,7 @@ jobs:
               lines = f.readlines()
           overrides = {
               k: os.environ.get(k, "").strip()
-              for k in ("GENIUS_ACCESS_TOKEN", "ADMOB_APP_ID", "ADMOB_BANNER_UNIT_ID", "ADMOB_INTERSTITIAL_UNIT_ID")
+              for k in ("ADMOB_APP_ID", "ADMOB_BANNER_UNIT_ID", "ADMOB_INTERSTITIAL_UNIT_ID", "PRO_UPI_ID", "PRO_UPI_NAME", "PRO_ADMIN_SECRET")
               if os.environ.get(k, "").strip()
           }
           out = []
@@ -200,6 +202,21 @@ jobs:
           os.makedirs("docs", exist_ok=True)
           with open("docs/update.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2, ensure_ascii=False)
+          import hashlib
+          env_secret = ""
+          if os.path.exists(".env"):
+              with open(".env", "r", encoding="utf-8") as ef:
+                  for line in ef:
+                      if line.strip().startswith("PRO_ADMIN_SECRET="):
+                          env_secret = line.split("=", 1)[1].strip().strip('"').strip("'")
+                          break
+          effective_secret = env_secret or "SHUJAL_PRO_ADMIN_2026"
+          login_hash = hashlib.sha256((effective_secret + "|SHUJAL_ADMIN_LOGIN_V1").encode("utf-8")).hexdigest()
+          with open("docs/admin-config.json", "w", encoding="utf-8") as af:
+              json.dump({
+                  "loginHash": login_hash,
+                  "configured": bool(env_secret and env_secret != "SHUJAL_PRO_ADMIN_2026"),
+              }, af, indent=2)
           with open("dist/release_notes.txt", "w", encoding="utf-8") as f:
               f.write(changelog)
           print("Generated docs/update.json:", json.dumps(manifest, indent=2))
