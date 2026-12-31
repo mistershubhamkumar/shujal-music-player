@@ -40,8 +40,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.WorkspacePremium
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -118,11 +117,9 @@ fun LibraryScreen(
     onShareSelectedTracks: (List<Track>) -> Unit,
     onDeleteSelectedTracks: (List<Track>) -> Unit,
     onlineContent: @Composable () -> Unit,
-    isPro: Boolean = false,
     playlistCovers: Map<Long, String> = emptyMap(),
     onPickPlaylistCover: (PlaylistEntity) -> Unit = {},
-    onOpenProTools: () -> Unit = {},
-    onRequestPro: (String) -> Unit = {},
+    onOpenTools: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableStateOf(LibraryTab.SONGS) }
@@ -243,16 +240,13 @@ fun LibraryScreen(
                     Text("Library", style = MaterialTheme.typography.titleLarge)
                     Row {
                         IconButton(
-                            onClick = {
-                                if (isPro) onOpenProTools()
-                                else onRequestPro("Unlock Pro Tools: Private PIN Vault, Audio Trimmer, Video-to-MP3 & QR Sharing 👑")
-                            },
-                            modifier = Modifier.testTag("library_pro_tools_button")
+                            onClick = onOpenTools,
+                            modifier = Modifier.testTag("library_tools_button")
                         ) {
                             Icon(
-                                Icons.Rounded.WorkspacePremium,
-                                contentDescription = "Pro Tools",
-                                tint = if (isPro) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
+                                Icons.Rounded.Tune,
+                                contentDescription = "Audio & Media Tools",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(onClick = onOpenSafFile) {
@@ -343,7 +337,7 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 item(key = "library_ad_banner") {
-                    AdMobBanner(isPro = isPro)
+                    AdMobBanner()
                 }
                 when (selectedTab) {
                     LibraryTab.SONGS -> {
@@ -467,20 +461,10 @@ fun LibraryScreen(
                                                     Icon(Icons.Rounded.PlayArrow, contentDescription = "Play playlist")
                                                 }
                                             }
-                                            IconButton(
-                                                onClick = {
-                                                    if (isPro) onPickPlaylistCover(pl)
-                                                    else onRequestPro("Custom Playlist Covers require Shujal Pro 👑")
-                                                }
-                                            ) {
+                                            IconButton(onClick = { onPickPlaylistCover(pl) }) {
                                                 Icon(Icons.Rounded.Image, contentDescription = "Set custom cover")
                                             }
-                                            IconButton(
-                                                onClick = {
-                                                    if (isPro) onOpenProTools()
-                                                    else onRequestPro("QR Playlist Sharing requires Shujal Pro 👑")
-                                                }
-                                            ) {
+                                            IconButton(onClick = onOpenTools) {
                                                 Icon(Icons.Rounded.QrCode2, contentDescription = "Share playlist QR")
                                             }
                                             IconButton(onClick = { onExportPlaylistM3u(pl) }) {

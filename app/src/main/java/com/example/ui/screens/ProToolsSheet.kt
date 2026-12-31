@@ -76,7 +76,6 @@ import com.example.model.TrackSourceType
 import com.example.model.VideoItem
 import com.example.pro.DetailedAudioInfo
 import com.example.pro.MediaProTools
-import com.example.pro.ProLicenseManager
 import com.example.pro.VaultMediaItem
 import com.example.ui.components.GlassCard
 import com.example.ui.components.QrCodeBox
@@ -221,7 +220,7 @@ fun ProToolsScreen(
                     IconButton(onClick = onClose, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
-                    Text("Exclusive Pro Tools 👑", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Audio & Media Tools", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     if (isWorking) CircularProgressIndicator(modifier = Modifier.size(22.dp))
                     else Spacer(Modifier.width(40.dp))
                 }
@@ -268,12 +267,12 @@ fun ProToolsScreen(
                                     if (pinInput.length < 4) {
                                         onShowMessage("PIN must be at least 4 digits")
                                     } else {
-                                        onSetPrivateVaultPinHash(ProLicenseManager.hashPin(pinInput))
+                                        onSetPrivateVaultPinHash(MediaProTools.hashPin(pinInput))
                                         vaultUnlocked = true
                                         pinInput = ""
                                         onShowMessage("Private Vault PIN saved & unlocked")
                                     }
-                                } else if (ProLicenseManager.verifyPin(pinInput, privateVaultPinHash)) {
+                                } else if (MediaProTools.verifyPin(pinInput, privateVaultPinHash)) {
                                     vaultUnlocked = true
                                     pinInput = ""
                                 } else {
@@ -616,7 +615,7 @@ fun ProToolsScreen(
             confirmButton = {
                 Button(onClick = {
                     if (newPin.length >= 4) {
-                        onSetPrivateVaultPinHash(ProLicenseManager.hashPin(newPin))
+                        onSetPrivateVaultPinHash(MediaProTools.hashPin(newPin))
                         showChangePinDialog = false
                         onShowMessage("Vault PIN updated")
                     } else {

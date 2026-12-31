@@ -60,9 +60,6 @@ data class UserPreferences(
     val repeatMode: RepeatModeState = RepeatModeState.OFF,
     val jamendoClientId: String = "",
     val customStreamEndpoint: String = "",
-    val proDeviceSeed: String = "",
-    val proUnlockCode: String = "",
-    val proLastClockMs: Long = 0L,
     val shakeToSkipEnabled: Boolean = false,
     val privateVaultPinHash: String = "",
     val customPlaylistCoversJson: String = "{}",
@@ -113,9 +110,6 @@ class PreferencesRepository(private val context: Context) {
         val REPEAT_MODE = stringPreferencesKey("repeat_mode")
         val JAMENDO_CLIENT_ID = stringPreferencesKey("jamendo_client_id")
         val CUSTOM_STREAM_ENDPOINT = stringPreferencesKey("custom_stream_endpoint")
-        val PRO_DEVICE_SEED = stringPreferencesKey("pro_device_seed")
-        val PRO_UNLOCK_CODE = stringPreferencesKey("pro_unlock_code")
-        val PRO_LAST_CLOCK_MS = longPreferencesKey("pro_last_clock_ms")
         val SHAKE_TO_SKIP = booleanPreferencesKey("shake_to_skip_enabled")
         val PRIVATE_VAULT_PIN_HASH = stringPreferencesKey("private_vault_pin_hash")
         val CUSTOM_PLAYLIST_COVERS = stringPreferencesKey("custom_playlist_covers_json")
@@ -194,9 +188,6 @@ class PreferencesRepository(private val context: Context) {
             }.getOrDefault(RepeatModeState.OFF),
             jamendoClientId = prefs[Keys.JAMENDO_CLIENT_ID] ?: "",
             customStreamEndpoint = prefs[Keys.CUSTOM_STREAM_ENDPOINT] ?: "",
-            proDeviceSeed = prefs[Keys.PRO_DEVICE_SEED] ?: "",
-            proUnlockCode = prefs[Keys.PRO_UNLOCK_CODE] ?: "",
-            proLastClockMs = prefs[Keys.PRO_LAST_CLOCK_MS] ?: 0L,
             shakeToSkipEnabled = prefs[Keys.SHAKE_TO_SKIP] ?: false,
             privateVaultPinHash = prefs[Keys.PRIVATE_VAULT_PIN_HASH] ?: "",
             customPlaylistCoversJson = prefs[Keys.CUSTOM_PLAYLIST_COVERS] ?: "{}",
@@ -345,35 +336,6 @@ class PreferencesRepository(private val context: Context) {
         context.musicDataStore.edit {
             it[Keys.JAMENDO_CLIENT_ID] = jamendoClientId.trim()
             it[Keys.CUSTOM_STREAM_ENDPOINT] = customEndpoint.trim()
-        }
-    }
-
-    suspend fun ensureProDeviceSeed(newSeed: String): String {
-        var resolved = ""
-        context.musicDataStore.edit { prefs ->
-            val existing = prefs[Keys.PRO_DEVICE_SEED].orEmpty()
-            if (existing.isNotBlank()) {
-                resolved = existing
-            } else {
-                prefs[Keys.PRO_DEVICE_SEED] = newSeed
-                resolved = newSeed
-            }
-        }
-        return resolved
-    }
-
-    suspend fun saveProUnlockCode(code: String, nowMs: Long) {
-        context.musicDataStore.edit { prefs ->
-            prefs[Keys.PRO_UNLOCK_CODE] = code
-            val prev = prefs[Keys.PRO_LAST_CLOCK_MS] ?: 0L
-            if (nowMs > prev) prefs[Keys.PRO_LAST_CLOCK_MS] = nowMs
-        }
-    }
-
-    suspend fun bumpProClockSeen(nowMs: Long) {
-        context.musicDataStore.edit { prefs ->
-            val prev = prefs[Keys.PRO_LAST_CLOCK_MS] ?: 0L
-            if (nowMs > prev) prefs[Keys.PRO_LAST_CLOCK_MS] = nowMs
         }
     }
 

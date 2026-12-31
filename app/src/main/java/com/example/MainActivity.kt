@@ -30,7 +30,6 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             PlaybackStateHolder.isVideoPlayingForPip &&
-            PlaybackStateHolder.isProActive &&
             !isInPictureInPictureMode
         ) {
             runCatching {

@@ -52,9 +52,6 @@ object PlaybackStateHolder {
     @Volatile
     var isVideoPlayingForPip: Boolean = false
 
-    @Volatile
-    var isProActive: Boolean = false
-
     private val _state = MutableStateFlow(PlaybackSnapshot())
     val state: StateFlow<PlaybackSnapshot> = _state.asStateFlow()
 

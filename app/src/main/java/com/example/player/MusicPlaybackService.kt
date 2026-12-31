@@ -47,17 +47,13 @@ import com.example.model.EqPreset
 import com.example.model.RepeatModeState
 import com.example.model.Track
 import com.example.overlay.FloatingOverlayManager
-import com.example.pro.ProLicenseManager
-import com.example.ui.theme.ThemeCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
@@ -334,45 +330,14 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     private fun observePreferences() {
-        val minuteTicker = flow {
-            while (true) {
-                emit(System.currentTimeMillis())
-                delay(60_000L)
-            }
-        }
         serviceScope.launch {
-            combine(prefsRepo.preferencesFlow, minuteTicker) { prefs, nowMs ->
-                prefs to nowMs
-            }.collect { (prefs, nowMs) ->
-                val reqId = ProLicenseManager.computeDeviceRequestId(this@MusicPlaybackService, prefs.proDeviceSeed)
-                val isPro = ProLicenseManager.evaluateStoredEntitlement(
-                    storedCode = prefs.proUnlockCode,
-                    requestId = reqId,
-                    nowMs = nowMs,
-                    lastSeenClockMs = prefs.proLastClockMs
-                ).isPro
-
-                val effectiveNorm = isPro && prefs.volumeNormalization
-                val effectiveGapless = isPro && prefs.gaplessEnabled
-                val effectiveCrossfade = if (isPro) prefs.crossfadeSeconds else 0
-                val effectiveOverlay = isPro && prefs.dynamicIslandOverlayEnabled
-                val effectiveExtended = isPro && prefs.dynamicIslandAlwaysExtended
-                val effectiveStyle = if (isPro) prefs.dynamicIslandStyle else DynamicIslandStyle.CLASSIC_PILL
-                val effectiveSpeed = if (isPro) prefs.playbackSpeed.coerceIn(0.25f, 4f) else prefs.playbackSpeed.coerceIn(0.5f, 2f)
-                val effectivePreset = if (!isPro && prefs.eqPreset == EqPreset.CUSTOM) EqPreset.FLAT else prefs.eqPreset
-                val effectiveBands = when {
-                    !isPro && prefs.eqPreset == EqPreset.CUSTOM -> EqPreset.FLAT.bandsDb
-                    !isPro -> effectivePreset.bandsDb
-                    else -> prefs.eqBandsDb
-                }
-                val effectiveBass = if (isPro) prefs.bassBoostStrength else 0
-                val effectiveVirt = if (isPro) prefs.virtualizerStrength else 0
-                val effectiveThemeId = if (isPro || ThemeCatalog.isFreeTheme(prefs.themeId)) prefs.themeId else "classic_mist"
-                val effectiveAccent = if (isPro) prefs.customAccentArgb else null
+            prefsRepo.preferencesFlow.collect { prefs ->
+                val effectiveSpeed = prefs.playbackSpeed.coerceIn(0.25f, 4f)
+                val effectiveBands = prefs.eqBandsDb
 
                 lockScreenControlsEnabled = prefs.lockScreenControls
                 audioProcessor.stereoBalance = prefs.stereoBalance
-                audioProcessor.normalizationEnabled = effectiveNorm
+                audioProcessor.normalizationEnabled = prefs.volumeNormalization
                 audioProcessor.updateEqSettings(
                     enabled = prefs.eqEnabled,
                     bandsDb = effectiveBands
@@ -380,12 +345,12 @@ class MusicPlaybackService : MediaSessionService() {
                 effectsController.updateSettings(
                     enabled = prefs.eqEnabled,
                     bandsDb = effectiveBands,
-                    bassBoostStrength = effectiveBass,
-                    virtualizerStrength = effectiveVirt
+                    bassBoostStrength = prefs.bassBoostStrength,
+                    virtualizerStrength = prefs.virtualizerStrength
                 )
                 fadeEnabled = prefs.fadeOnPlayPause
-                crossfadeSec = effectiveCrossfade
-                player.pauseAtEndOfMediaItems = !effectiveGapless
+                crossfadeSec = prefs.crossfadeSeconds
+                player.pauseAtEndOfMediaItems = !prefs.gaplessEnabled
                 player.playbackParameters = PlaybackParameters(
                     effectiveSpeed,
                     prefs.playbackPitch.coerceIn(0.5f, 2f)
@@ -403,10 +368,10 @@ class MusicPlaybackService : MediaSessionService() {
                         repeatMode = prefs.repeatMode,
                         playbackSpeed = effectiveSpeed,
                         playbackPitch = prefs.playbackPitch,
-                        overlayEnabled = effectiveOverlay,
+                        overlayEnabled = prefs.dynamicIslandOverlayEnabled,
                         inAppIslandEnabled = prefs.dynamicIslandInAppEnabled,
-                        islandStyle = effectiveStyle,
-                        islandAlwaysExtended = effectiveExtended,
+                        islandStyle = prefs.dynamicIslandStyle,
+                        islandAlwaysExtended = prefs.dynamicIslandAlwaysExtended,
                         islandAutoMinimizeBubble = prefs.dynamicIslandAutoMinimizeBubble,
                         ringLightEnabled = prefs.ringLightEnabled,
                         ringLightXFraction = prefs.ringLightXFraction,
@@ -419,9 +384,9 @@ class MusicPlaybackService : MediaSessionService() {
                         ringLightSwipeRightAction = prefs.ringLightSwipeRightAction,
                         ringLightSwipeUpAction = prefs.ringLightSwipeUpAction,
                         ringLightSwipeDownAction = prefs.ringLightSwipeDownAction,
-                        themeId = effectiveThemeId,
+                        themeId = prefs.themeId,
                         appearanceMode = prefs.appearanceMode,
-                        customAccentArgb = effectiveAccent
+                        customAccentArgb = prefs.customAccentArgb
                     )
                 }
             }

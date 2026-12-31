@@ -38,9 +38,6 @@ object AdMobManager {
     private var isLoadingInterstitial = false
 
     @Volatile
-    var isProUser: Boolean = false
-
-    @Volatile
     private var lastShownTimeMs: Long = 0L
 
     private const val INTERSTITIAL_COOLDOWN_MS = 180_000L
@@ -52,16 +49,14 @@ object AdMobManager {
             runCatching {
                 MobileAds.initialize(appContext) {
                     isInitialized = true
-                    if (!isProUser) {
-                        preloadInterstitial(appContext)
-                    }
+                    preloadInterstitial(appContext)
                 }
             }
         }
     }
 
     fun preloadInterstitial(context: Context) {
-        if (isProUser || interstitialAd != null || isLoadingInterstitial) return
+        if (interstitialAd != null || isLoadingInterstitial) return
         val appContext = context.applicationContext
         isLoadingInterstitial = true
         mainScope.launch {
@@ -90,10 +85,6 @@ object AdMobManager {
     }
 
     fun showInterstitialIfReady(activity: Activity?, onDone: () -> Unit = {}) {
-        if (isProUser) {
-            onDone()
-            return
-        }
         val now = System.currentTimeMillis()
         val ad = interstitialAd
         if (activity == null || ad == null || (now - lastShownTimeMs) < INTERSTITIAL_COOLDOWN_MS) {

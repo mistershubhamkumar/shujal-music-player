@@ -17,7 +17,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
-import com.example.ads.AdMobManager
 import com.example.data.local.AppDatabase
 import com.example.data.local.ExcludedFolderEntity
 import com.example.data.local.ListeningSessionEntity
@@ -54,10 +53,6 @@ import com.example.model.VideoItem
 import com.example.player.MusicPlayerController
 import com.example.player.PlaybackSnapshot
 import com.example.player.PlaybackStateHolder
-import com.example.pro.ProEntitlement
-import com.example.pro.ProLicenseManager
-import com.example.pro.ProVerificationResult
-import com.example.ui.theme.ThemeCatalog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,11 +61,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.util.UUID
 
 sealed interface AsyncLoadState<out T> {
     data object Idle : AsyncLoadState<Nothing>
@@ -103,39 +96,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val preferences: StateFlow<UserPreferences> = prefsRepo.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
-
-    private val _deviceRequestId = MutableStateFlow(
-        ProLicenseManager.computeDeviceRequestId(application, "")
-    )
-
-    private val entitlementTicker = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(60_000L)
-        }
-    }
-
-    val proEntitlement: StateFlow<ProEntitlement> = combine(
-        preferences,
-        _deviceRequestId,
-        entitlementTicker
-    ) { prefs, reqId, nowMs ->
-        val effectiveReqId = if (prefs.proDeviceSeed.isNotBlank()) {
-            ProLicenseManager.computeDeviceRequestId(application, prefs.proDeviceSeed)
-        } else {
-            reqId
-        }
-        ProLicenseManager.evaluateStoredEntitlement(
-            storedCode = prefs.proUnlockCode,
-            requestId = effectiveReqId,
-            nowMs = nowMs,
-            lastSeenClockMs = prefs.proLastClockMs
-        )
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        ProEntitlement(isPro = false, requestId = _deviceRequestId.value)
-    )
 
     private val _rawLocalTracks = MutableStateFlow<List<Track>>(emptyList())
     private val _isScanning = MutableStateFlow(false)
@@ -358,30 +318,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             checkForAppUpdate(userInitiated = false)
         }
         viewModelScope.launch {
-            val seed = prefsRepo.ensureProDeviceSeed(UUID.randomUUID().toString())
-            _deviceRequestId.value = ProLicenseManager.computeDeviceRequestId(application, seed)
-            prefsRepo.bumpProClockSeen(System.currentTimeMillis())
-        }
-        viewModelScope.launch {
-            proEntitlement.collect { entitlement ->
-                AdMobManager.isProUser = entitlement.isPro
-                PlaybackStateHolder.isProActive = entitlement.isPro
-            }
-        }
-        viewModelScope.launch {
-            combine(prefsRepo.preferencesFlow, proEntitlement) { prefs, ent ->
-                prefs to ent.isPro
-            }.collect { (prefs, isPro) ->
+            prefsRepo.preferencesFlow.collect { prefs ->
                 PlaybackStateHolder.update { current ->
                     current.copy(
                         shuffleEnabled = prefs.shuffleEnabled,
                         repeatMode = prefs.repeatMode,
-                        playbackSpeed = if (isPro) prefs.playbackSpeed.coerceIn(0.25f, 4f) else prefs.playbackSpeed.coerceIn(0.5f, 2f),
+                        playbackSpeed = prefs.playbackSpeed.coerceIn(0.25f, 4f),
                         playbackPitch = prefs.playbackPitch,
-                        overlayEnabled = isPro && prefs.dynamicIslandOverlayEnabled,
+                        overlayEnabled = prefs.dynamicIslandOverlayEnabled,
                         inAppIslandEnabled = prefs.dynamicIslandInAppEnabled,
-                        islandStyle = if (isPro) prefs.dynamicIslandStyle else DynamicIslandStyle.CLASSIC_PILL,
-                        islandAlwaysExtended = isPro && prefs.dynamicIslandAlwaysExtended,
+                        islandStyle = prefs.dynamicIslandStyle,
+                        islandAlwaysExtended = prefs.dynamicIslandAlwaysExtended,
                         islandAutoMinimizeBubble = prefs.dynamicIslandAutoMinimizeBubble,
                         ringLightEnabled = prefs.ringLightEnabled,
                         ringLightXFraction = prefs.ringLightXFraction,
@@ -394,9 +341,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ringLightSwipeRightAction = prefs.ringLightSwipeRightAction,
                         ringLightSwipeUpAction = prefs.ringLightSwipeUpAction,
                         ringLightSwipeDownAction = prefs.ringLightSwipeDownAction,
-                        themeId = if (isPro || ThemeCatalog.isFreeTheme(prefs.themeId)) prefs.themeId else "classic_mist",
+                        themeId = prefs.themeId,
                         appearanceMode = prefs.appearanceMode,
-                        customAccentArgb = if (isPro) prefs.customAccentArgb else null
+                        customAccentArgb = prefs.customAccentArgb
                     )
                 }
             }
@@ -1005,33 +952,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         prefsRepo.setCustomAppIconId(targetId)
         showMessage("App icon updated (launcher may refresh in a few seconds)")
-    }
-
-    fun activateProCode(rawCode: String): Pair<Boolean, String> {
-        val reqId = proEntitlement.value.requestId.ifBlank { _deviceRequestId.value }
-        val now = System.currentTimeMillis()
-        val lastSeen = preferences.value.proLastClockMs
-        return when (val res = ProLicenseManager.verifyUnlockCode(
-            code = rawCode,
-            requestId = reqId,
-            nowMs = now,
-            lastSeenClockMs = lastSeen
-        )) {
-            is ProVerificationResult.ValidLifetime -> {
-                viewModelScope.launch { prefsRepo.saveProUnlockCode(res.normalizedCode, now) }
-                AdMobManager.isProUser = true
-                showMessage("Lifetime Pro activated! Enjoy ad-free Shujal Music 👑")
-                true to "Lifetime Pro Unlocked Forever! All Pro tools & ad-free mode are active."
-            }
-            is ProVerificationResult.ValidMonthly -> {
-                viewModelScope.launch { prefsRepo.saveProUnlockCode(res.normalizedCode, now) }
-                AdMobManager.isProUser = true
-                showMessage("Monthly Pro activated (${res.daysRemaining} days) 👑")
-                true to "Monthly Pro Active (${res.daysRemaining} days remaining)! Enjoy ad-free mode."
-            }
-            is ProVerificationResult.Expired -> false to res.message
-            is ProVerificationResult.Invalid -> false to res.message
-        }
     }
 
     fun setShakeToSkip(enabled: Boolean) = viewModelScope.launch {

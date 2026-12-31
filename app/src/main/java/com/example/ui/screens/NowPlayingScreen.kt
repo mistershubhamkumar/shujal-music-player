@@ -112,9 +112,7 @@ fun NowPlayingScreen(
     onSelectLyricsSource: (LyricsSourceMode, Track?) -> Unit,
     onPickLrcFile: (Track) -> Unit,
     onSaveManualLyrics: (Track, String) -> Unit,
-    isPro: Boolean = false,
-    customBackgroundUri: String = "",
-    onRequestPro: (String) -> Unit = {}
+    customBackgroundUri: String = ""
 ) {
     val track = snapshot.currentTrack ?: return
     val primary = MaterialTheme.colorScheme.primary
@@ -160,7 +158,7 @@ fun NowPlayingScreen(
                 } else Modifier
             )
     ) {
-        if (isPro && customBackgroundUri.isNotBlank()) {
+        if (customBackgroundUri.isNotBlank()) {
             AsyncImage(
                 model = customBackgroundUri,
                 contentDescription = null,
@@ -244,13 +242,7 @@ fun NowPlayingScreen(
                     }
 
                     GlassCircleIconButton(
-                        onClick = {
-                            if (!lyricsMode && !isPro) {
-                                onRequestPro("Unlock Synchronized Lyrics with Shujal Pro 👑")
-                            } else {
-                                lyricsMode = !lyricsMode
-                            }
-                        },
+                        onClick = { lyricsMode = !lyricsMode },
                         isHighlighted = lyricsMode,
                         modifier = Modifier.testTag("toggle_lyrics_button")
                     ) {
@@ -600,25 +592,15 @@ fun NowPlayingScreen(
     }
 
     if (showSpeedDialog) {
-        val minSpd = if (isPro) 0.25f else 0.5f
-        val maxSpd = if (isPro) 4.0f else 2.0f
-        var speed by remember { mutableFloatStateOf(snapshot.playbackSpeed.coerceIn(minSpd, maxSpd)) }
+        var speed by remember { mutableFloatStateOf(snapshot.playbackSpeed.coerceIn(0.25f, 4.0f)) }
         var pitch by remember { mutableFloatStateOf(snapshot.playbackPitch) }
         AlertDialog(
             onDismissRequest = { showSpeedDialog = false },
             title = { Text("Speed & Pitch Control") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Speed: ${"%.2f".format(speed)}x (${if (isPro) "0.25x–4.0x Pro" else "0.5x–2.0x Free"})")
-                    Slider(value = speed, onValueChange = { speed = it }, valueRange = minSpd..maxSpd)
-                    if (!isPro) {
-                        TextButton(onClick = {
-                            showSpeedDialog = false
-                            onRequestPro("Unlock 0.25x – 4.0x Audio Speed with Shujal Pro 👑")
-                        }) {
-                            Text("Unlock 0.25x – 4.0x Ultra Speed 👑")
-                        }
-                    }
+                    Text("Speed: ${"%.2f".format(speed)}x (0.25x–4.0x)")
+                    Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.25f..4.0f)
                     Text("Pitch: ${"%.2f".format(pitch)}x")
                     Slider(value = pitch, onValueChange = { pitch = it }, valueRange = 0.5f..2.0f)
                     TextButton(onClick = { speed = 1f; pitch = 1f }) { Text("Reset to 1.00x") }

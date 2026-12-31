@@ -298,94 +298,20 @@ class ShujalMusicUnitTest {
     }
 
     @Test
-    fun proLicenseManager_generatesAndVerifiesPerDeviceMonthlyAndLifetimeCodes() {
-        val secret = "TEST_ADMIN_SECRET_2026"
-        val reqA = com.example.pro.ProLicenseManager.computeRequestIdFromSeed("device-a-12345")
-        val reqB = com.example.pro.ProLicenseManager.computeRequestIdFromSeed("device-b-99999")
-        assertTrue(reqA.startsWith("SHJ-"))
-        assertTrue(reqA != reqB)
-
-        val lifetimeCode = com.example.pro.ProLicenseManager.generateUnlockCode(
-            secret = secret,
-            requestId = reqA,
-            plan = com.example.pro.ProPlan.LIFETIME
-        )
-        assertTrue(lifetimeCode.startsWith("PRO-L-"))
-        val lifetimeRes = com.example.pro.ProLicenseManager.verifyUnlockCode(
-            code = lifetimeCode,
-            requestId = reqA,
-            secret = secret
-        )
-        assertTrue(lifetimeRes is com.example.pro.ProVerificationResult.ValidLifetime)
-
-        // Code from Device A must be rejected on Device B
-        val wrongDevice = com.example.pro.ProLicenseManager.verifyUnlockCode(
-            code = lifetimeCode,
-            requestId = reqB,
-            secret = secret
-        )
-        assertTrue(wrongDevice is com.example.pro.ProVerificationResult.Invalid)
-
-        // Monthly code valid within 30 days and expires after 31 days
-        val issueDay = 500L
-        val issueMs = (com.example.pro.ProLicenseManager.ORIGIN_EPOCH_DAY + issueDay) * 86_400_000L + 10_000L
-        val monthlyCode = com.example.pro.ProLicenseManager.generateUnlockCode(
-            secret = secret,
-            requestId = reqA,
-            plan = com.example.pro.ProPlan.MONTHLY,
-            issueDay = issueDay
-        )
-        assertTrue(monthlyCode.startsWith("PRO-M-"))
-        val monthlyActive = com.example.pro.ProLicenseManager.verifyUnlockCode(
-            code = monthlyCode,
-            requestId = reqA,
-            secret = secret,
-            nowMs = issueMs + 5 * 86_400_000L
-        )
-        assertTrue(monthlyActive is com.example.pro.ProVerificationResult.ValidMonthly)
-
-        val monthlyExpired = com.example.pro.ProLicenseManager.verifyUnlockCode(
-            code = monthlyCode,
-            requestId = reqA,
-            secret = secret,
-            nowMs = issueMs + 32 * 86_400_000L
-        )
-        assertTrue(monthlyExpired is com.example.pro.ProVerificationResult.Expired)
-
-        // Clock rollback guard
-        val rollback = com.example.pro.ProLicenseManager.verifyUnlockCode(
-            code = monthlyCode,
-            requestId = reqA,
-            secret = secret,
-            nowMs = issueMs,
-            lastSeenClockMs = issueMs + 10 * 86_400_000L
-        )
-        assertTrue(rollback is com.example.pro.ProVerificationResult.Invalid)
-
-        // Vault PIN hashing & UPI payment URI
-        val pinHash = com.example.pro.ProLicenseManager.hashPin("4321")
-        assertTrue(com.example.pro.ProLicenseManager.verifyPin("4321", pinHash))
-        assertFalse(com.example.pro.ProLicenseManager.verifyPin("9999", pinHash))
-
-        val upi = com.example.pro.ProLicenseManager.buildUpiPaymentUri(
-            upiId = "test@okicici",
-            payeeName = "Shubham",
-            plan = com.example.pro.ProPlan.MONTHLY,
-            requestId = reqA
-        )
-        assertTrue(upi.startsWith("upi://pay?pa=test%40okicici"))
-        assertTrue(upi.contains("am=1.00"))
+    fun mediaVaultPin_hashesAndVerifiesCorrectly() {
+        val pinHash = com.example.pro.MediaProTools.hashPin("4321")
+        assertTrue(com.example.pro.MediaProTools.verifyPin("4321", pinHash))
+        assertFalse(com.example.pro.MediaProTools.verifyPin("9999", pinHash))
     }
 
     @Test
-    fun lyricsSourceMode_andFreeThemeCatalog_excludeGeniusAndGateProThemes() {
+    fun lyricsSourceMode_andThemeCatalog_excludeGeniusAndIncludeAmoled() {
         val modes = com.example.model.LyricsSourceMode.entries
         assertEquals(1, modes.size)
         assertEquals(com.example.model.LyricsSourceMode.SYNCED_LRC, modes.first())
         assertFalse(modes.any { it.name.contains("GENIUS", ignoreCase = true) })
-        assertTrue(ThemeCatalog.isFreeTheme("classic_mist"))
-        assertTrue(ThemeCatalog.isFreeTheme("obsidian_glass"))
-        assertFalse(ThemeCatalog.isFreeTheme("amoled_black"))
+        assertTrue(ThemeCatalog.allThemes.any { it.id == "classic_mist" })
+        assertTrue(ThemeCatalog.allThemes.any { it.id == "obsidian_glass" })
         assertEquals(0xFF000000L, ThemeCatalog.findById("amoled_black").darkBg.value.toLong() ushr 32)
     }
 
@@ -448,26 +374,6 @@ class ShujalMusicUnitTest {
         assertTrue(com.example.data.network.AppUpdateChecker.isNewerVersion(2, "1.0.1", 1, "1.0"))
         assertFalse(com.example.data.network.AppUpdateChecker.isNewerVersion(1, "1.0", 1, "1.0"))
         assertTrue(com.example.data.network.AppUpdateChecker.isNewerVersion(0, "1.2.0", 1, "1.1.9"))
-    }
-
-    @Test
-    fun proLicenseManager_normalizesLookalikeCharactersInUnlockCode() {
-        val secret = "TEST_ADMIN_SECRET_2026"
-        val reqId = com.example.pro.ProLicenseManager.computeRequestIdFromSeed("seed-crockford")
-        val generated = com.example.pro.ProLicenseManager.generateUnlockCode(
-            secret = secret,
-            requestId = reqId,
-            plan = com.example.pro.ProPlan.LIFETIME
-        )
-        val withLookalikes = generated.lowercase()
-            .replace('0', 'o')
-            .replace('1', 'i')
-        val res = com.example.pro.ProLicenseManager.verifyUnlockCode(
-            code = withLookalikes,
-            requestId = reqId,
-            secret = secret
-        )
-        assertTrue(res is com.example.pro.ProVerificationResult.ValidLifetime)
     }
 
     @Test

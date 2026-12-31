@@ -180,8 +180,6 @@ fun VideoPlayerScreen(
     currentIndex: Int,
     favoriteVideoIds: Set<String>,
     progressList: List<VideoPlaybackProgressEntity>,
-    isPro: Boolean = false,
-    onRequestPro: (String) -> Unit = {},
     onPlayVideoInBackgroundAudio: ((VideoItem, String?, Long) -> Unit)? = null,
     onDownloadVideo: (VideoItem) -> Unit = {},
     isFloatingMinimized: Boolean = false,
@@ -230,7 +228,7 @@ fun VideoPlayerScreen(
 
     var currentTracks by remember { mutableStateOf(Tracks.EMPTY) }
 
-    // Pro Video Controls state
+    // Advanced Video Controls state
     var audioBoostMb by remember { mutableIntStateOf(0) }
     var audioSessionIdState by remember { mutableIntStateOf(C.AUDIO_SESSION_ID_UNSET) }
     var loudnessEnhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
@@ -440,8 +438,8 @@ fun VideoPlayerScreen(
         PlaybackStateHolder.isVideoPlayingForPip = isPlaying
     }
 
-    LaunchedEffect(audioBoostMb, isPro, useYouTubeEmbed, audioSessionIdState) {
-        if (!isPro || audioBoostMb <= 0 || useYouTubeEmbed) {
+    LaunchedEffect(audioBoostMb, useYouTubeEmbed, audioSessionIdState) {
+        if (audioBoostMb <= 0 || useYouTubeEmbed) {
             runCatching { loudnessEnhancer?.enabled = false }
             return@LaunchedEffect
         }
@@ -467,7 +465,7 @@ fun VideoPlayerScreen(
                 durationMs = dur
                 val startA = abStartMs
                 val endB = abEndMs
-                if (isPro && startA != null && endB != null && endB > startA + 400L && pos >= endB) {
+                if (startA != null && endB != null && endB > startA + 400L && pos >= endB) {
                     exoPlayer.seekTo(startA)
                 }
                 if (isPlaying && counter % 6 == 0) {
@@ -1025,39 +1023,29 @@ fun VideoPlayerScreen(
                                 }
                             }
                             IconButton(
-                                onClick = {
-                                    if (!isPro) {
-                                        onRequestPro("Floating Video Player is a Pro feature 👑")
-                                    } else {
-                                        onToggleFloatingMinimized(true)
-                                    }
-                                },
+                                onClick = { onToggleFloatingMinimized(true) },
                                 modifier = Modifier.minimumInteractiveComponentSize().testTag("video_float_button")
                             ) {
                                 Icon(
                                     Icons.Rounded.BrandingWatermark,
                                     contentDescription = "Floating mini player",
-                                    tint = if (isPro) Color.White else Color.White.copy(alpha = 0.65f)
+                                    tint = Color.White
                                 )
                             }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
                                 IconButton(
                                     onClick = {
-                                        if (!isPro) {
-                                            onRequestPro("Picture-in-Picture Video Mode is a Pro feature 👑")
-                                        } else {
-                                            val params = PictureInPictureParams.Builder()
-                                                .setAspectRatio(Rational(16, 9))
-                                                .build()
-                                            runCatching { activity.enterPictureInPictureMode(params) }
-                                        }
+                                        val params = PictureInPictureParams.Builder()
+                                            .setAspectRatio(Rational(16, 9))
+                                            .build()
+                                        runCatching { activity.enterPictureInPictureMode(params) }
                                     },
                                     modifier = Modifier.minimumInteractiveComponentSize().testTag("video_pip_button")
                                 ) {
                                     Icon(
                                         Icons.Rounded.PictureInPictureAlt,
                                         contentDescription = "Picture in Picture",
-                                        tint = if (isPro) Color.White else Color.White.copy(alpha = 0.65f)
+                                        tint = Color.White
                                     )
                                 }
                             }
@@ -1253,11 +1241,8 @@ fun VideoPlayerScreen(
                         item {
                             VideoFeaturePill(
                                 icon = Icons.Rounded.Lock,
-                                label = if (isPro) "Lock" else "Lock 👑",
-                                onClick = {
-                                    if (!isPro) onRequestPro("Video Touch Lock is a Pro feature 👑")
-                                    else isLocked = true
-                                }
+                                label = "Lock",
+                                onClick = { isLocked = true }
                             )
                         }
                         item {
@@ -1314,26 +1299,19 @@ fun VideoPlayerScreen(
                         item {
                             VideoFeaturePill(
                                 icon = Icons.Rounded.BrandingWatermark,
-                                label = if (isPro) "Float" else "Float 👑",
-                                onClick = {
-                                    if (!isPro) onRequestPro("Floating Mini Video Player is a Pro feature 👑")
-                                    else onToggleFloatingMinimized(true)
-                                }
+                                label = "Float",
+                                onClick = { onToggleFloatingMinimized(true) }
                             )
                         }
                         if (!useYouTubeEmbed && onPlayVideoInBackgroundAudio != null) {
                             item {
                                 VideoFeaturePill(
                                     icon = Icons.Rounded.Headphones,
-                                    label = if (isPro) "Bg Audio" else "Bg Audio 👑",
+                                    label = "Bg Audio",
                                     onClick = {
-                                        if (!isPro) {
-                                            onRequestPro("Background Video Audio Playback is a Pro feature 👑")
-                                        } else {
-                                            val curPos = exoPlayer.currentPosition.coerceAtLeast(positionMs)
-                                            onPlayVideoInBackgroundAudio(video, resolvedStreamUri, curPos)
-                                            onClose()
-                                        }
+                                        val curPos = exoPlayer.currentPosition.coerceAtLeast(positionMs)
+                                        onPlayVideoInBackgroundAudio(video, resolvedStreamUri, curPos)
+                                        onClose()
                                     }
                                 )
                             }
@@ -1342,33 +1320,24 @@ fun VideoPlayerScreen(
                             item {
                                 VideoFeaturePill(
                                     icon = Icons.Rounded.GraphicEq,
-                                    label = when {
-                                        !isPro -> "Boost 👑"
-                                        audioBoostMb > 0 -> "Boost +${audioBoostMb / 100}dB"
-                                        else -> "Boost"
-                                    },
-                                    active = isPro && audioBoostMb > 0,
+                                    label = if (audioBoostMb > 0) "Boost +${audioBoostMb / 100}dB" else "Boost",
+                                    active = audioBoostMb > 0,
                                     onClick = {
-                                        if (!isPro) {
-                                            onRequestPro("Video Audio Boost is a Pro feature 👑")
-                                        } else {
-                                            audioBoostMb = when (audioBoostMb) {
-                                                0 -> 600
-                                                600 -> 1200
-                                                1200 -> 1500
-                                                else -> 0
-                                            }
-                                            onShowMessage(
-                                                if (audioBoostMb == 0) "Audio Boost Off"
-                                                else "Audio Boost +${audioBoostMb / 100} dB"
-                                            )
+                                        audioBoostMb = when (audioBoostMb) {
+                                            0 -> 600
+                                            600 -> 1200
+                                            1200 -> 1500
+                                            else -> 0
                                         }
+                                        onShowMessage(
+                                            if (audioBoostMb == 0) "Audio Boost Off"
+                                            else "Audio Boost +${audioBoostMb / 100} dB"
+                                        )
                                     }
                                 )
                             }
                             item {
                                 val abLabel = when {
-                                    !isPro -> "A-B 👑"
                                     abStartMs == null -> "A-B Loop"
                                     abEndMs == null -> "Set B"
                                     else -> "A-B On"
@@ -1376,11 +1345,9 @@ fun VideoPlayerScreen(
                                 VideoFeaturePill(
                                     icon = Icons.Rounded.RepeatOne,
                                     label = abLabel,
-                                    active = isPro && abStartMs != null,
+                                    active = abStartMs != null,
                                     onClick = {
-                                        if (!isPro) {
-                                            onRequestPro("A-B Repeat Loop is a Pro feature 👑")
-                                        } else if (abStartMs == null) {
+                                        if (abStartMs == null) {
                                             abStartMs = exoPlayer.currentPosition
                                             abEndMs = null
                                             onShowMessage("Point A set at ${formatTimeMs(abStartMs!!)}")
@@ -1404,13 +1371,9 @@ fun VideoPlayerScreen(
                             item {
                                 VideoFeaturePill(
                                     icon = Icons.Rounded.PhotoCamera,
-                                    label = if (isPro) "Snapshot" else "Snap 👑",
+                                    label = "Snapshot",
                                     onClick = {
-                                        if (!isPro) {
-                                            onRequestPro("Video Frame Capture is a Pro feature 👑")
-                                        } else {
-                                            captureVideoFrame(context, playerViewRef, video.title, onShowMessage)
-                                        }
+                                        captureVideoFrame(context, playerViewRef, video.title, onShowMessage)
                                     }
                                 )
                             }
@@ -1469,28 +1432,15 @@ fun VideoPlayerScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(speeds) { s ->
-                            val proOnlySpeed = s < 0.5f || s > 2.0f
                             FilterChip(
                                 selected = speed == s,
                                 onClick = {
-                                    if (proOnlySpeed && !isPro) {
-                                        showSpeedDialog = false
-                                        onRequestPro("Playback speed 0.25x & 2.5x-4x requires Shujal Pro 👑")
-                                    } else {
-                                        speed = s
-                                        showSpeedDialog = false
-                                    }
+                                    speed = s
+                                    showSpeedDialog = false
                                 },
-                                label = { Text(if (proOnlySpeed && !isPro) "${s}x 👑" else "${s}x") }
+                                label = { Text("${s}x") }
                             )
                         }
-                    }
-                    if (!isPro) {
-                        Text(
-                            "Free supports 0.5x-2.0x. Upgrade to Pro for 0.25x-4.0x.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             },
@@ -1655,21 +1605,11 @@ fun VideoPlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        if (isPro) "Subtitle Size:" else "Subtitle Size 👑:",
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Text("Subtitle Size:", style = MaterialTheme.typography.labelLarge)
                     listOf(0.8f to "Small", 1.0f to "Normal", 1.35f to "Large").forEach { (scaleVal, label) ->
                         FilterChip(
                             selected = kotlin.math.abs(subtitleScale - scaleVal) < 0.05f,
-                            onClick = {
-                                if (!isPro && scaleVal != 1.0f) {
-                                    showTracksSheet = false
-                                    onRequestPro("Subtitle Size & Customization is a Pro feature 👑")
-                                } else {
-                                    subtitleScale = scaleVal
-                                }
-                            },
+                            onClick = { subtitleScale = scaleVal },
                             label = { Text(label) }
                         )
                     }
@@ -1682,33 +1622,22 @@ fun VideoPlayerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            if (isPro) "Subtitle Sync: ${"%.2f".format(subtitleSyncOffsetMs / 1000f)}s"
-                            else "Subtitle Sync 👑",
+                            "Subtitle Sync: ${"%.2f".format(subtitleSyncOffsetMs / 1000f)}s",
                             style = MaterialTheme.typography.labelLarge
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    if (!isPro) {
-                                        showTracksSheet = false
-                                        onRequestPro("Subtitle Synchronization is a Pro feature 👑")
-                                    } else {
-                                        val next = (subtitleSyncOffsetMs - 250L).coerceIn(-5000L, 5000L)
-                                        subtitleSyncOffsetMs = next
-                                        externalSubtitleUri?.let { attachExternalSubtitle(it, next) }
-                                    }
+                                    val next = (subtitleSyncOffsetMs - 250L).coerceIn(-5000L, 5000L)
+                                    subtitleSyncOffsetMs = next
+                                    externalSubtitleUri?.let { attachExternalSubtitle(it, next) }
                                 }
                             ) { Text("-0.25s") }
                             OutlinedButton(
                                 onClick = {
-                                    if (!isPro) {
-                                        showTracksSheet = false
-                                        onRequestPro("Subtitle Synchronization is a Pro feature 👑")
-                                    } else {
-                                        val next = (subtitleSyncOffsetMs + 250L).coerceIn(-5000L, 5000L)
-                                        subtitleSyncOffsetMs = next
-                                        externalSubtitleUri?.let { attachExternalSubtitle(it, next) }
-                                    }
+                                    val next = (subtitleSyncOffsetMs + 250L).coerceIn(-5000L, 5000L)
+                                    subtitleSyncOffsetMs = next
+                                    externalSubtitleUri?.let { attachExternalSubtitle(it, next) }
                                 }
                             ) { Text("+0.25s") }
                         }

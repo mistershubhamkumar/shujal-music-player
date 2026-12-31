@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -118,7 +117,6 @@ import com.example.ui.components.RingLightHardwareHelper
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.EditTrackTagsDialog
 import com.example.ui.screens.ExploreOnlineScreen
-import com.example.ui.screens.GoProScreen
 import com.example.ui.screens.HomePlayerScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingScreen
@@ -184,7 +182,6 @@ fun ShujalMusicRoot(
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
-    val proEntitlement by viewModel.proEntitlement.collectAsStateWithLifecycle()
 
     val isScanningVideos by viewModel.isScanningVideos.collectAsStateWithLifecycle()
     val offlineVideos by viewModel.offlineVideos.collectAsStateWithLifecycle()
@@ -202,7 +199,6 @@ fun ShujalMusicRoot(
     var hasVideoPermission by remember { mutableStateOf(checkVideoPermission(context)) }
     var showNowPlaying by remember { mutableStateOf(openNowPlayingOnLaunch && playback.currentTrack != null) }
     var isFloatingVideoMinimized by remember { mutableStateOf(false) }
-    var showGoProReason by remember { mutableStateOf<String?>(null) }
     var showProTools by remember { mutableStateOf(false) }
     var pendingCoverPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     val playlistCovers = remember(prefs.customPlaylistCoversJson) {
@@ -526,12 +522,8 @@ fun ShujalMusicRoot(
         }
     }
 
-    LaunchedEffect(proEntitlement.isPro) {
-        AdMobManager.isProUser = proEntitlement.isPro
-    }
-
-    DisposableEffect(proEntitlement.isPro, prefs.shakeToSkipEnabled) {
-        if (proEntitlement.isPro && prefs.shakeToSkipEnabled) {
+    DisposableEffect(prefs.shakeToSkipEnabled) {
+        if (prefs.shakeToSkipEnabled) {
             val detector = ShakeDetector(context) {
                 viewModel.skipNext()
             }
@@ -813,10 +805,8 @@ fun ShujalMusicRoot(
                                                 }
                                             },
                                             onOpenSafFile = { openAudioFileLauncher.launch(arrayOf("audio/*")) },
-                                            isPro = proEntitlement.isPro,
                                             customBackgroundUri = prefs.customPlayerBackgroundUri,
-                                            activeSleepPresetMinutes = prefs.sleepTimerPresetMinutes,
-                                            onRequestPro = { reason -> showGoProReason = reason }
+                                            activeSleepPresetMinutes = prefs.sleepTimerPresetMinutes
                                         )
                                     }
 
@@ -848,7 +838,6 @@ fun ShujalMusicRoot(
                                             onExcludeFolder = viewModel::excludeFolder,
                                             onShareSelectedTracks = shareTracks,
                                             onDeleteSelectedTracks = deleteTracks,
-                                            isPro = proEntitlement.isPro,
                                             playlistCovers = playlistCovers,
                                             onPickPlaylistCover = { pl ->
                                                 pendingCoverPlaylist = pl
@@ -856,8 +845,7 @@ fun ShujalMusicRoot(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                 )
                                             },
-                                            onOpenProTools = { showProTools = true },
-                                            onRequestPro = { reason -> showGoProReason = reason },
+                                            onOpenTools = { showProTools = true },
                                             onlineContent = {
                                                 ExploreOnlineScreen(
                                                     onlineSearchState = onlineSearchState,
@@ -874,8 +862,7 @@ fun ShujalMusicRoot(
                                                     onClearSearchHistory = viewModel::clearSearchHistory,
                                                     onPlayTracks = viewModel::playTracks,
                                                     onToggleFavorite = viewModel::toggleFavorite,
-                                                    onOpenTrackOptions = { optionsTrack = it },
-                                                    isPro = proEntitlement.isPro
+                                                    onOpenTrackOptions = { optionsTrack = it }
                                                 )
                                             }
                                         )
@@ -919,32 +906,25 @@ fun ShujalMusicRoot(
                                             },
                                             onDeleteVideo = deleteVideo,
                                             onDownloadVideo = viewModel::openVideoDownloadSheet,
-                                            onClearVideoHistory = viewModel::clearVideoHistory,
-                                            isPro = proEntitlement.isPro
+                                            onClearVideoHistory = viewModel::clearVideoHistory
                                         )
                                     }
 
                                     composable<SettingsRoute> {
                                         SettingsScreen(
                                             prefs = prefs,
-                                            entitlement = proEntitlement,
                                             sleepTimerRemainingMs = playback.sleepTimerRemainingMs,
                                             excludedFolders = excludedFolders,
                                             duplicates = viewModel.detectDuplicates(),
-                                            onOpenGoPro = { reason -> showGoProReason = reason },
-                                            onOpenProTools = { showProTools = true },
+                                            onOpenTools = { showProTools = true },
                                             onSetShakeToSkip = viewModel::setShakeToSkip,
                                             onSelectTheme = viewModel::selectTheme,
                                             onSetAppearance = viewModel::setAppearanceMode,
                                             onSetCustomAccent = viewModel::setCustomAccent,
                                             onPickCustomPlayerBackground = {
-                                                if (!proEntitlement.isPro) {
-                                                    showGoProReason = "Custom Player Background is a Pro customization feature"
-                                                } else {
-                                                    pickCustomBgLauncher.launch(
-                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                    )
-                                                }
+                                                pickCustomBgLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
                                             },
                                             onResetCustomPlayerBackground = { viewModel.setCustomPlayerBackground("") },
                                             onSelectCustomAppIcon = viewModel::setCustomAppIcon,
@@ -1054,10 +1034,8 @@ fun ShujalMusicRoot(
                         pendingLrcTrack = tr
                         importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
                     },
-                                                    onSaveManualLyrics = viewModel::saveManualLyrics,
-                    isPro = proEntitlement.isPro,
-                    customBackgroundUri = prefs.customPlayerBackgroundUri,
-                    onRequestPro = { reason -> showGoProReason = reason }
+                    onSaveManualLyrics = viewModel::saveManualLyrics,
+                    customBackgroundUri = prefs.customPlayerBackgroundUri
                 )
             }
 
@@ -1075,8 +1053,6 @@ fun ShujalMusicRoot(
                     currentIndex = activeVideoIndex.coerceIn(0, (activeVideoQueue.size - 1).coerceAtLeast(0)),
                     favoriteVideoIds = favoriteVideoIds,
                     progressList = videoProgressList,
-                    isPro = proEntitlement.isPro,
-                    onRequestPro = { reason -> showGoProReason = reason },
                     onPlayVideoInBackgroundAudio = { vid, streamUri, posMs ->
                         val audioUri = streamUri ?: vid.uri
                         val track = Track(
@@ -1288,9 +1264,9 @@ fun ShujalMusicRoot(
                 )
             }
 
-            // Exclusive Pro Tools Suite (Vault, Trimmer, Ringtone, Video-to-MP3, Audio Info, QR Share, Duplicates)
+            // Audio & Media Tools Suite (Vault, Trimmer, Ringtone, Video-to-MP3, Audio Info, QR Share, Duplicates)
             AnimatedVisibility(
-                visible = showProTools && proEntitlement.isPro,
+                visible = showProTools,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut()
             ) {
@@ -1336,32 +1312,8 @@ fun ShujalMusicRoot(
             videoDownloadState?.let { dlState ->
                 VideoDownloadDialog(
                     state = dlState,
-                    isPro = proEntitlement.isPro,
-                    onRequestPro = { reason -> showGoProReason = reason },
                     onSelectOption = { option -> viewModel.startVideoDownload(option) },
                     onDismiss = viewModel::dismissVideoDownloadSheet
-                )
-            }
-
-            // Shujal Pro Purchase (UPI ₹1 / ₹10) & Per-Device Code Activation Screen
-            AnimatedVisibility(
-                visible = showGoProReason != null,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut()
-            ) {
-                BackHandler { showGoProReason = null }
-                GoProScreen(
-                    entitlement = proEntitlement,
-                    lockedReason = showGoProReason?.takeIf { it.isNotBlank() },
-                    onActivateCode = viewModel::activateProCode,
-                    onOpenProTools = {
-                        showGoProReason = null
-                        if (proEntitlement.isPro) {
-                            showProTools = true
-                        }
-                    },
-                    onShowMessage = viewModel::showMessage,
-                    onClose = { showGoProReason = null }
                 )
             }
         }
@@ -1377,8 +1329,6 @@ private enum class DownloadFilterTab(val label: String) {
 @Composable
 private fun VideoDownloadDialog(
     state: VideoDownloadUiState,
-    isPro: Boolean,
-    onRequestPro: (String) -> Unit,
     onSelectOption: (VideoDownloadOption) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1471,20 +1421,13 @@ private fun VideoDownloadDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(filteredOptions, key = { it.id }) { option ->
-                                val lockedByPro = option.isHd720Plus && !isPro
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .minimumInteractiveComponentSize()
-                                        .clickable {
-                                            if (lockedByPro) {
-                                                onRequestPro("HD 720p/1080p video download requires Shujal Pro")
-                                            } else {
-                                                onSelectOption(option)
-                                            }
-                                        }
+                                        .clickable { onSelectOption(option) }
                                         .testTag("download_option_${option.id}")
                                 ) {
                                     Row(
@@ -1517,19 +1460,11 @@ private fun VideoDownloadDialog(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        if (lockedByPro) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.WorkspacePremium,
-                                                contentDescription = "Pro HD quality",
-                                                tint = MaterialTheme.colorScheme.tertiary
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Download,
-                                                contentDescription = "Download ${option.qualityLabel}",
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = "Download ${option.qualityLabel}",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                 }
                             }

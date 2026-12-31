@@ -66,10 +66,6 @@ object ThemeCatalog {
         lightSurface = Color(0xFF07080C)
     )
 
-    private val freeThemeIds = setOf("classic_mist", "obsidian_glass", "apple_crimson")
-
-    fun isFreeTheme(id: String): Boolean = id in freeThemeIds
-
     val allThemes: List<ShujalThemePreset> = buildList {
         add(classicMist)
         add(amoledBlack)

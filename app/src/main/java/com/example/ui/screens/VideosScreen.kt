@@ -113,7 +113,6 @@ fun VideosScreen(
     onDownloadVideo: (VideoItem) -> Unit = {},
     onDeleteVideo: (VideoItem) -> Unit,
     onClearVideoHistory: () -> Unit,
-    isPro: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableStateOf(VideosSectionTab.OFFLINE) }
@@ -229,7 +228,7 @@ fun VideosScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "videos_ad_banner") {
-                AdMobBanner(isPro = isPro)
+                AdMobBanner()
             }
 
             when (selectedTab) {

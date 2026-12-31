@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 
 data class DetailedAudioInfo(
@@ -541,5 +542,19 @@ object MediaProTools {
         val items = loadVaultItems(context)
         items.firstOrNull { it.id == itemId }?.let { runCatching { File(it.filePath).delete() } }
         saveVaultItems(context, items.filterNot { it.id == itemId })
+    }
+
+    fun hashPin(pin: String, salt: String = "SHUJAL_PRIVATE_VAULT_V1"): String {
+        val bytes = MessageDigest.getInstance("SHA-256")
+            .digest("$salt|${pin.trim()}".toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    fun verifyPin(pin: String, storedHash: String): Boolean {
+        if (pin.isBlank() || storedHash.isBlank()) return false
+        return MessageDigest.isEqual(
+            hashPin(pin).toByteArray(Charsets.UTF_8),
+            storedHash.toByteArray(Charsets.UTF_8)
+        )
     }
 }
